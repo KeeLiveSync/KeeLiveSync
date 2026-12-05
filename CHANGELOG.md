@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   "Ready to Install" page; all setup texts describe the plugin installation. The folder page shows the exact
   target folder of the plugin below the KeePass folder.
 - Release notes: the link to the German version jumps there.
+- The release contains only one setup, `KeeLiveSync-Setup.exe`.
 
 ## [0.5.1] – 2026-12-05
 

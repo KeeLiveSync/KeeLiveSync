@@ -1,8 +1,7 @@
 ﻿<#
 Signiert ein von der GitHub-Action angelegtes Release (Entwurf) und veröffentlicht es.
 1. Lädt alle Dateien des Releases und prüft sie gegen SHA256SUMS.txt (jede Datei gelistet, Prüfsummen stimmen,
-   KeeLiveSync-<Version>.zip und KeeLiveSync-Setup-<Version>.exe vorhanden, Version = Tag,
-   KeeLiveSync-Setup.exe = versioniertes Setup – das Plugin lädt beim Update den festen Namen).
+   KeeLiveSync-<Version>.zip und KeeLiveSync-Setup.exe vorhanden, Versionen von Setup und DLL = Tag).
 2. Signiert SHA256SUMS.txt mit dem privaten Release-Schlüssel und prüft die Signatur gegen ReleaseKey.cs.
 3. Lädt SHA256SUMS.txt.sig hoch und veröffentlicht den Entwurf als neuestes Release.
 Aufruf: .\signing\sign-release.ps1 v0.1.1
@@ -44,12 +43,10 @@ try {
     if (-not $listed.ContainsKey("KeeLiveSync.dll")) { throw "KeeLiveSync.dll fehlt" }
     $others = $listed.Keys | Where-Object { $_ -like "KeeLiveSync-*.zip" -and $_ -ne $zip }
     if ($others) { throw "Mehrere versionierte Pakete gelistet: $($others -join ', ')" }
-    $setup = "KeeLiveSync-Setup-$version.exe"
+    $setup = "KeeLiveSync-Setup.exe"
     if (-not $listed.ContainsKey($setup)) { throw "$setup fehlt" }
-    if (-not $listed.ContainsKey("KeeLiveSync-Setup.exe")) { throw "KeeLiveSync-Setup.exe fehlt" }
-    if ($listed["KeeLiveSync-Setup.exe"] -ne $listed[$setup]) { throw "KeeLiveSync-Setup.exe unterscheidet sich von $setup" }
-    $otherSetups = $listed.Keys | Where-Object { $_ -like "KeeLiveSync-Setup-*.exe" -and $_ -ne $setup }
-    if ($otherSetups) { throw "Mehrere versionierte Setups gelistet: $($otherSetups -join ', ')" }
+    $otherSetups = $listed.Keys | Where-Object { $_ -like "*.exe" -and $_ -ne $setup }
+    if ($otherSetups) { throw "Weitere Setups gelistet: $($otherSetups -join ', ')" }
     # Inno Setup füllt die Versionsangabe mit Leerzeichen auf
     $setupVersion = ([Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $tmp $setup)).FileVersion).Trim()
     if (-not ($setupVersion -eq $version -or $setupVersion -eq "$version.0")) { throw "$setup hat Version $setupVersion, Tag ist $version" }

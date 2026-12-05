@@ -84,9 +84,10 @@ jobs:
           $iscc = Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\ISCC.exe"
           & $iscc "/DAppVersion=$env:VERSION" "/DSourceDir=..\release\KeeLiveSync" installer\KeeLiveSync.iss
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          if (-not (Test-Path "release/KeeLiveSync-Setup-$env:VERSION.exe")) { throw "Setup nicht gebaut" }
-          # Fester Name für das Update aus dem Plugin (.../releases/download/<Tag>/KeeLiveSync-Setup.exe)
-          Copy-Item "release/KeeLiveSync-Setup-$env:VERSION.exe" "release/KeeLiveSync-Setup.exe"
+          # Fester Name, auch für das Update aus dem Plugin (.../releases/download/<Tag>/KeeLiveSync-Setup.exe)
+          if (-not (Test-Path "release/KeeLiveSync-Setup.exe")) { throw "Setup nicht gebaut" }
+          $sv = [Diagnostics.FileVersionInfo]::GetVersionInfo((Resolve-Path release/KeeLiveSync-Setup.exe)).FileVersion.Trim()
+          if ($sv -ne $env:VERSION -and $sv -ne "$env:VERSION.0") { throw "Setup-Version $sv passt nicht zu $env:VERSION" }
 
       - name: Prüfsummen
         shell: pwsh
@@ -153,6 +154,5 @@ jobs:
           files: |
             release/KeeLiveSync.dll
             release/KeeLiveSync-${{ env.VERSION }}.zip
-            release/KeeLiveSync-Setup-${{ env.VERSION }}.exe
             release/KeeLiveSync-Setup.exe
             release/SHA256SUMS.txt

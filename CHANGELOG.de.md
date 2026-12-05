@@ -19,6 +19,7 @@ Deutsche Fassung von [CHANGELOG.md](CHANGELOG.md), ab Version 0.5.1. Jede Versio
   auf der Seite „Bereit zur Installation“; alle Texte im Setup beschreiben die Installation des Plugins. Die
   Ordnerseite zeigt unter dem KeePass-Ordner den genauen Zielordner des Plugins.
 - Versionshinweise: Der Link zur deutschen Fassung springt dorthin.
+- Das Release enthält nur noch ein Setup, `KeeLiveSync-Setup.exe`.
 
 ## [0.5.1] – 2026-12-05
 

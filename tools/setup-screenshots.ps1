@@ -2,7 +2,7 @@
 Erzeugt Screenshots der Startseite des Setups (Update) auf Englisch und Deutsch.
 Das Setup läuft gegen einen leeren Testordner mit einer Platzhalter-KeePass.exe und wird nach dem Bild beendet,
 es installiert nichts.
-Aufruf: powershell -File tools\setup-screenshots.ps1 -Setup release\KeeLiveSync-Setup-1.2.3.exe [-Out docs\screenshots]
+Aufruf: powershell -File tools\setup-screenshots.ps1 -Setup release\KeeLiveSync-Setup.exe [-Out docs\screenshots]
 #>
 param(
     [Parameter(Mandatory = $true)][string]$Setup,

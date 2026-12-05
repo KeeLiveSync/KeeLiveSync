@@ -86,9 +86,8 @@ of KeePass' update check). The only code it ever downloads is `KeeLiveSync-Setup
 1. The tag of the latest published release is read from the redirect of `/releases/latest` (drafts are never
    "latest"). `SHA256SUMS.txt` and `SHA256SUMS.txt.sig` of exactly this tag are downloaded.
 2. The signature must be valid for the public key built into the plugin. Otherwise nothing happens.
-3. The signed list must name `KeeLiveSync-<version>.zip` and `KeeLiveSync-Setup-<version>.exe` with the
-   version of the tag, and `KeeLiveSync-Setup.exe` with the same checksum. The version must be newer than the
-   running one, so an older release cannot be installed again.
+3. The signed list must name `KeeLiveSync-Setup.exe` and `KeeLiveSync-<version>.zip` with the version of the
+   tag. The version must be newer than the running one, so an older release cannot be installed again.
 4. The setup is downloaded and must have the signed checksum. It is written to
    `%APPDATA%\KeeLiveSync\update`, kept open read-only until KeePass ends (nobody can change or replace it)
    and checked again on disk before it is started.

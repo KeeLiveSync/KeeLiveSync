@@ -68,7 +68,6 @@ namespace KeeLiveSync
         private const string SumsName = "SHA256SUMS.txt";
         private const string SignatureName = "SHA256SUMS.txt.sig";
         private const string SetupName = "KeeLiveSync-Setup.exe";
-        private const string VersionedSetupPrefix = "KeeLiveSync-Setup-";
         private const string ZipPrefix = "KeeLiveSync-";
         private const int MaxRedirects = 5;
         private const int MaxSize = 50 * 1024 * 1024;
@@ -135,20 +134,15 @@ namespace KeeLiveSync
                     "The signature of version {0} is invalid. For security reasons, nothing is installed.", tag.Substring(1)));
             }
 
-            // Signierte Liste: "<sha256>  KeeLiveSync-Setup.exe", "<sha256>  KeeLiveSync-Setup-1.2.3.exe" (gleiche Datei),
-            // "<sha256>  KeeLiveSync-1.2.3.zip" – alle Versionen müssen zum Tag passen
-            string setupHash = null, versionedHash = null, setupVersion = null, zipVersion = null;
+            // Signierte Liste: "<sha256>  KeeLiveSync-Setup.exe", "<sha256>  KeeLiveSync-1.2.3.zip" – die Version des Pakets
+            // muss zum Tag passen
+            string setupHash = null, zipVersion = null;
             foreach (string line in Encoding.ASCII.GetString(sums).Split('\n'))
             {
                 string[] parts = line.Trim().Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
                 if (parts.Length != 2 || !Regex.IsMatch(parts[0], "^[0-9a-fA-F]{64}$")) continue;
                 string name = parts[1];
                 if (name == SetupName) setupHash = parts[0].ToLowerInvariant();
-                else if (name.StartsWith(VersionedSetupPrefix, StringComparison.Ordinal) && name.EndsWith(".exe", StringComparison.Ordinal))
-                {
-                    setupVersion = name.Substring(VersionedSetupPrefix.Length, name.Length - VersionedSetupPrefix.Length - 4);
-                    versionedHash = parts[0].ToLowerInvariant();
-                }
                 else if (name.StartsWith(ZipPrefix, StringComparison.Ordinal) && name.EndsWith(".zip", StringComparison.Ordinal))
                     zipVersion = name.Substring(ZipPrefix.Length, name.Length - ZipPrefix.Length - 4);
             }
@@ -158,10 +152,10 @@ namespace KeeLiveSync
                 Log.Debug("Update: neueste Version " + expected + ", installiert " + Installed.ToString(3) + " (Signatur gültig)");
                 return null;
             }
-            if (setupHash == null || setupHash != versionedHash || setupVersion != expected || zipVersion != expected)
+            if (setupHash == null || zipVersion != expected)
             {
                 // z. B. ältere Releases ohne Setup
-                Log.Warn("Update: " + tag + " bietet kein passendes Setup (Setup " + (setupVersion ?? "-") + ", Paket " + (zipVersion ?? "-") + ")");
+                Log.Warn("Update: " + tag + " bietet kein passendes Setup (Setup " + (setupHash == null ? "fehlt" : "vorhanden") + ", Paket " + (zipVersion ?? "-") + ")");
                 throw new UpdateException(Text.T("Version {0} enthält kein Setup für das automatische Update. Bitte lade sie von der Release-Seite.",
                     "Version {0} has no setup for the automatic update. Please download it from the release page.", expected));
             }

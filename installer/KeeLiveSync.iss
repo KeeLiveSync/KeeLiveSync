@@ -41,7 +41,7 @@ CloseApplicationsFilter=*.dll
 ; KeePass meldet sich nicht beim Restart Manager an; den Neustart übernimmt [Run]
 RestartApplications=no
 OutputDir=..\release
-OutputBaseFilename=KeeLiveSync-Setup-{#AppVersion}
+OutputBaseFilename=KeeLiveSync-Setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
