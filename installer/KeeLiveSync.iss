@@ -45,6 +45,8 @@ OutputBaseFilename=KeeLiveSync-Setup-{#AppVersion}
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
+; Logo des Plugins (erzeugt mit tools/make-icon.ps1)
+SetupIconFile=keelivesync.ico
 VersionInfoVersion={#AppVersion}
 VersionInfoProductName=KeeLiveSync
 
