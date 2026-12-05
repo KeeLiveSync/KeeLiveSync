@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.1] – 2026-12-05
+
 ### Added
 - Setup (`KeeLiveSync-Setup.exe`): finds KeePass (installed or portable), closes it if it uses KeeLiveSync,
   replaces the plugin and offers to start KeePass again. No entry in the Windows list of apps.
@@ -169,7 +171,8 @@ First public version.
 - Update check through KeePass (`keepass.version`).
 - German and English UI.
 
-[Unreleased]: https://github.com/KeeLiveSync/KeeLiveSync/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/KeeLiveSync/KeeLiveSync/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/KeeLiveSync/KeeLiveSync/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/KeeLiveSync/KeeLiveSync/compare/v0.4.2...v0.5.0
 [0.4.2]: https://github.com/KeeLiveSync/KeeLiveSync/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/KeeLiveSync/KeeLiveSync/compare/v0.4.0...v0.4.1

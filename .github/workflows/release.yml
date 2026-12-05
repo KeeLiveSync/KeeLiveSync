@@ -71,7 +71,7 @@ jobs:
           New-Item -ItemType Directory -Force $pkg | Out-Null
           Copy-Item src/KeeLiveSync/bin/Release/net48/KeeLiveSync.dll $pkg
           Copy-Item LICENSE "$pkg/LICENSE.txt"
-          Copy-Item README.md, CHANGELOG.md $pkg
+          Copy-Item README.md, CHANGELOG.md, CHANGELOG.de.md $pkg
           Compress-Archive -Path $pkg -DestinationPath "$out/KeeLiveSync-$env:VERSION.zip"
           # Einzelne DLL für die direkte Installation in den Plugins-Ordner
           Copy-Item "$pkg/KeeLiveSync.dll" "$out/KeeLiveSync.dll"
@@ -97,18 +97,38 @@ jobs:
           } | Out-File "$out/SHA256SUMS.txt" -Encoding ascii
           Get-Content "$out/SHA256SUMS.txt"
 
-      - name: Versionshinweise aus CHANGELOG.md
+      - name: Versionshinweise aus CHANGELOG.md und CHANGELOG.de.md
         shell: pwsh
         run: |
-          $lines = Get-Content CHANGELOG.md
-          $start = ($lines | Select-String -Pattern "^## \[$([regex]::Escape($env:VERSION))\]").LineNumber | Select-Object -First 1
-          if (-not $start) { throw "Kein Abschnitt '## [$env:VERSION]' in CHANGELOG.md" }
-          $rest = $lines[$start..($lines.Count - 1)]
-          $end = ($rest | Select-String -Pattern "^## |^\[").LineNumber | Select-Object -First 1
-          $notes = if ($end) { $rest[0..($end - 2)] } else { $rest }
-          $notes += ""
-          $notes += "Checksums: SHA256SUMS.txt, signed with the KeeLiveSync release key (SHA256SUMS.txt.sig, RSA/SHA-256, key fingerprint 6A35F060C245973F)."
+          # Abschnitt "## [VERSION]" einer Datei bis zum nächsten Abschnitt bzw. den Linkverweisen
+          function Get-Section([string]$file) {
+            $lines = Get-Content $file -Encoding utf8
+            $start = ($lines | Select-String -Pattern "^## \[$([regex]::Escape($env:VERSION))\]").LineNumber | Select-Object -First 1
+            if (-not $start) { throw "Kein Abschnitt '## [$env:VERSION]' in $file" }
+            if ($start -ge $lines.Count) { throw "Abschnitt '## [$env:VERSION]' in $file ist leer" }
+            $rest = @($lines[$start..($lines.Count - 1)])
+            $end = ($rest | Select-String -Pattern "^## |^\[").LineNumber | Select-Object -First 1
+            $section = if ($end) { $rest[0..($end - 2)] } else { $rest }
+            # Leerzeilen am Anfang und Ende entfernen
+            ($section -join "`n").Trim("`n")
+          }
+          # Überschriften des Abschnitts eine Ebene tiefer, damit sie unter "## Deutsch" stehen
+          $de = (Get-Section CHANGELOG.de.md) -replace '(?m)^### ', '#### '
+          $notes = @(
+            "🇩🇪 Deutsche Fassung [weiter unten](#deutsch)."
+            ""
+            (Get-Section CHANGELOG.md)
+            ""
+            "Checksums: SHA256SUMS.txt, signed with the KeeLiveSync release key (SHA256SUMS.txt.sig, RSA/SHA-256, key fingerprint 6A35F060C245973F)."
+            ""
+            "## Deutsch"
+            ""
+            $de
+            ""
+            "Prüfsummen: SHA256SUMS.txt, signiert mit dem KeeLiveSync-Release-Schlüssel (SHA256SUMS.txt.sig, RSA/SHA-256, Fingerabdruck 6A35F060C245973F)."
+          )
           $notes | Out-File release/NOTES.md -Encoding utf8
+          Get-Content release/NOTES.md
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:

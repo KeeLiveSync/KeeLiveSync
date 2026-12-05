@@ -111,3 +111,9 @@ dotnet build src\KeeLiveSync -c Release -p:KeePassDir="C:\Program Files\KeePass 
 `KeePassDir` must contain `KeePass.exe`. If it has a `Plugins` folder, the built DLL is copied there.
 The `poc` folder contains the command-line tools used to verify the Graph behavior (If-Match, push,
 version history) and to create and modify test databases (password `test`, no real data).
+
+## Release notes
+
+Every version needs a section `## [x.y.z]` in both `CHANGELOG.md` (English) and `CHANGELOG.de.md` (German).
+The release workflow puts both into the release notes, the German part under "Deutsch", and fails if one of
+them is missing.
