@@ -40,6 +40,7 @@ PC and a phone app such as KeePassium.
 - **Know who changed what.** A notice lists the changed entries and the account that saved them;
   "Show" lists exactly these entries, "Recent changes" shows the last 20 syncs again.
 - **Shared databases** via a OneDrive sharing link, several databases and accounts at the same time.
+  A personal Microsoft account can also open a database from an organization's OneDrive as an invited guest.
 - **Status at a glance** in the KeePass status bar, with a reminder when the Microsoft sign-in has
   expired – until then you keep working with the local copy.
 - **KeePass triggers and other plugins keep working**: the quiet save raises the same events as a
@@ -70,6 +71,11 @@ After that, open it again via KeePass' recent files list. Options are under
 **Phone apps** write directly to OneDrive. If an app asks what to do because the file has changed,
 choose **Merge** where offered. If it overwrites anyway, KeeLiveSync restores the lost changes the next
 time a PC with the plugin is online (up to 10 skipped versions).
+
+**Sharing:** share the database or its folder with **"Can edit"** – KeeLiveSync has to upload changes, so
+links that only allow viewing are rejected. For a personal Microsoft account in an organization's OneDrive,
+share with **"Specific people"** and the person's address: this invites them as a guest, and KeeLiveSync
+offers the guest sign-in when the link is pasted. A link for "Anyone" does not invite anybody.
 
 **Personal and shared database together:** open both with KeeLiveSync, each in its own tab. To unlock
 only once, use [KeeAutoExec](https://keepass.info/plugins.html#keeautoexec): in your personal database,
@@ -135,7 +141,8 @@ am eigenen PC und dazu am Handy, etwa mit KeePassium.
   überschrieben, holt KeeLiveSync die verlorenen Einträge aus dem OneDrive-Versionsverlauf zurück.
 - Etwa eine Sekunde nach „OK“ ist eine Änderung gespeichert und hochgeladen (abschaltbar).
 - Eine Einblendung zeigt, wer welche Einträge geändert hat.
-- Geteilte Datenbanken öffnest du direkt über den OneDrive-Freigabelink.
+- Geteilte Datenbanken öffnest du direkt über den OneDrive-Freigabelink – mit einem privaten Konto auch aus dem
+  OneDrive einer Organisation, wenn sie dich als Gast eingeladen hat.
 
 **Installation und Nutzung**
 
@@ -148,6 +155,11 @@ am eigenen PC und dazu am Handy, etwa mit KeePassium.
 
 Fragt eine Handy-App beim Speichern, ob überschrieben oder zusammengeführt werden soll, wähle
 **„Zusammenführen“**.
+
+**Freigeben:** Datenbank oder Ordner mit **„Kann bearbeiten“** freigeben – KeeLiveSync muss Änderungen hochladen,
+Links nur zum Anzeigen lehnt es ab. Für ein privates Microsoft-Konto im OneDrive einer Organisation an
+**„Bestimmte Personen“** mit dessen Adresse freigeben: Das lädt die Person als Gast ein. Ein Link für „Jeder“ lädt
+niemanden ein.
 
 **Sicherheit:** KeeLiveSync spricht nur mit Microsoft, ohne eigenen Server und ohne Telemetrie; die
 Datenbank verlässt den PC nur verschlüsselt. Schütze eine Cloud-Datenbank zusätzlich mit einer

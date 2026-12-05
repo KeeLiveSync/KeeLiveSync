@@ -6,6 +6,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] – 2026-12-05
+
+### Added
+- Guest access: a personal Microsoft account that an organization has invited ("Specific people") can open
+  databases from that organization's OneDrive (Microsoft 365). Pasting such a link offers "Sign in as a guest
+  at <organization>"; an existing guest account for that organization is used automatically.
+- Guest accounts are shown as "address · guest at <organization>", with the organization's display name.
+- When an organization removes the guest, KeeLiveSync says so and offers "Sign in as a guest again"; after a
+  new invitation the linked databases move to the new guest account.
+- Shared links are checked for write access: links that only allow viewing ("Can view") or block downloading
+  are rejected with a clear message, because KeeLiveSync has to upload changes.
+- Clear messages for links from a personal OneDrive opened with an organization account, and for
+  "People in the organization" links opened as a guest.
+
+### Changed
+- Messages for a wrong account in the sign-in tab ask to sign in with the right account.
+- "Access denied" while syncing mentions read-only sharing as a possible cause.
+
 ## [0.4.2] – 2026-12-05
 
 ### Added
@@ -140,7 +158,8 @@ First public version.
 - Update check through KeePass (`keepass.version`).
 - German and English UI.
 
-[Unreleased]: https://github.com/KeeLiveSync/KeeLiveSync/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/KeeLiveSync/KeeLiveSync/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/KeeLiveSync/KeeLiveSync/compare/v0.4.2...v0.5.0
 [0.4.2]: https://github.com/KeeLiveSync/KeeLiveSync/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/KeeLiveSync/KeeLiveSync/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/KeeLiveSync/KeeLiveSync/compare/v0.3.0...v0.4.0

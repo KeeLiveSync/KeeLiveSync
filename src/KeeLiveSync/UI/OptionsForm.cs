@@ -195,7 +195,7 @@ namespace KeeLiveSync.UI
             foreach (var a in Accounts.All)
             {
                 _accounts.SmallImageList.Images.Add(a.Id, Theme.Avatar(a.Initials, _accounts.SmallImageList.ImageSize.Width));
-                _accounts.Items.Add(new ListViewItem(a.Name + "  ·  " + a.Email + (a.DriveType == "business" ? "  ·  Business" : ""), a.Id) { Tag = a });
+                _accounts.Items.Add(new ListViewItem(a.Name + "  ·  " + a.Display + (a.DriveType == "business" ? "  ·  Business" : ""), a.Id) { Tag = a });
             }
             _links.Items.Clear();
             foreach (var l in Links.All.OrderBy(x => x.Name))
@@ -203,7 +203,7 @@ namespace KeeLiveSync.UI
                 var acc = Accounts.Find(l.AccountId);
                 bool open = _engine.Sessions.Any(s => s.Link.Key == l.Key);
                 var lvi = new ListViewItem(l.Name) { Tag = l };
-                lvi.SubItems.Add(acc != null ? acc.Email : Text_("(abgemeldet)", "(signed out)"));
+                lvi.SubItems.Add(acc != null ? acc.Display : Text_("(abgemeldet)", "(signed out)"));
                 lvi.SubItems.Add(KeeLiveSync.Text.Ago(l.LastSync));
                 lvi.SubItems.Add(l.LocalDirty ? Text_("Upload ausstehend", "Upload pending") : open ? Text_("geöffnet", "open") : "");
                 _links.Items.Add(lvi);

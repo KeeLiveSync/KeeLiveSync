@@ -51,6 +51,10 @@ namespace KeeLiveSync.UI
         private readonly Button _linkRefresh;
         /// <summary>Fehlermeldung im Reiter „Freigabelink“ unter dem Link – die Statuszeile ist für längere Texte zu klein</summary>
         private readonly Label _linkError;
+        /// <summary>„Als Gast bei … anmelden“ unter der Meldung zu einem Organisations-Link</summary>
+        private readonly Button _linkGuest;
+        /// <summary>Organisation (Mandanten-ID, Kurzname) für <see cref="_linkGuest"/></summary>
+        private Tuple<string, string> _guestTenant;
         private readonly ListView _linkList;
         private readonly Label _linkEmpty;
         /// <summary>Ordner, auf den der geprüfte Freigabelink zeigt (für F5)</summary>
@@ -239,7 +243,10 @@ namespace KeeLiveSync.UI
                 ForeColor = Theme.Muted, BackColor = Color.White, Visible = false
             };
             _linkError = new Label { AutoSize = false, Location = new Point(22, 96), Size = new Size(616, 80), ForeColor = Theme.Bad, Visible = false };
-            _linkPage.Controls.AddRange(new Control[] { linkHint, _linkChip, _linkBox, _linkCheck, _linkRefresh, _linkError, _linkCard, _linkEmpty, _linkListFrame });
+            _linkGuest = new Button { Location = new Point(22, 178), Size = new Size(300, 34), Visible = false };
+            Theme.Primary(_linkGuest);
+            _linkGuest.Click += async (s, e) => await SignInGuest();
+            _linkPage.Controls.AddRange(new Control[] { linkHint, _linkChip, _linkBox, _linkCheck, _linkRefresh, _linkError, _linkGuest, _linkCard, _linkEmpty, _linkListFrame });
             _linkEmpty.BringToFront();
 
             // Fuß
@@ -325,6 +332,7 @@ namespace KeeLiveSync.UI
         {
             _busy.Visible = busy;
             _linkError.Visible = false;
+            _linkGuest.Visible = false;
             _status.ForeColor = Theme.Muted;
             _status.Text = text ?? "";
             UseWaitCursor = busy && _signInCancel == null;
@@ -336,6 +344,7 @@ namespace KeeLiveSync.UI
             UseWaitCursor = false;
             if (!_onBrowse)
             {
+                _linkError.ForeColor = Theme.Bad;
                 _linkError.Text = text;
                 _linkError.Visible = true;
                 _linkError.BringToFront();
@@ -370,7 +379,7 @@ namespace KeeLiveSync.UI
             }
             _avatar.Image = Theme.Avatar(_account.Initials, Theme.ScaleScreen(36));
             _accountName.Text = _account.Name;
-            _accountMail.Text = _account.Email + (_account.DriveType == "business" ? "  ·  OneDrive for Business" : "");
+            _accountMail.Text = _account.IsGuest ? _account.Display : _account.Email + (_account.DriveType == "business" ? "  ·  OneDrive for Business" : "");
             _switchAccount.Left = _accountBar.ClientSize.Width - _switchAccount.Width - Theme.Scale(this, 22);
             KeePass.Program.Config.CustomConfig.SetString("KeeLiveSync.LastAccount", _account.Id);
             _path.Clear();
@@ -379,7 +388,10 @@ namespace KeeLiveSync.UI
                 _list.Items.Clear();
                 _crumb.Text = "";
                 _up.Enabled = _refresh.Enabled = false;
-                _empty.Text = Text_("„{0}“ hat kein eigenes OneDrive. Eine freigegebene Datenbank öffnest du über den Reiter „Freigabelink“. Hast du dich nur als Administrator zur Zustimmung angemeldet, melde dich mit dem gewünschten Konto an.",
+                _empty.Text = _account.IsGuest
+                    ? Text_("Als Gast bei {0} gibt es kein eigenes OneDrive. Freigegebene Datenbanken öffnest du über den Reiter „Freigabelink“.",
+                        "As a guest at {0} there is no OneDrive of your own. Open shared databases in the \"Sharing link\" tab.", _account.TenantName)
+                    : Text_("„{0}“ hat kein eigenes OneDrive. Eine freigegebene Datenbank öffnest du über den Reiter „Freigabelink“. Hast du dich nur als Administrator zur Zustimmung angemeldet, melde dich mit dem gewünschten Konto an.",
                     "\"{0}\" has no OneDrive of its own. Open a shared database in the \"Sharing link\" tab. If you only signed in as an administrator to give consent, sign in with the account you want to use.", _account.Email);
                 _empty.Visible = true;
                 SetBusy(false, "");
@@ -400,7 +412,7 @@ namespace KeeLiveSync.UI
             foreach (var a in Accounts.All)
             {
                 var acc = a;
-                var item = new ToolStripMenuItem(a.Name + "  <" + a.Email + ">", Theme.Avatar(a.Initials, Theme.ScaleScreen(20)));
+                var item = new ToolStripMenuItem(a.Name + "  <" + a.Display + ">", Theme.Avatar(a.Initials, Theme.ScaleScreen(20)));
                 // aktuelles Konto fett (ein Häkchen wäre neben dem Avatar nicht sichtbar)
                 if (_account != null && a.Id == _account.Id) item.Font = new Font(Font, FontStyle.Bold);
                 item.Click += (s, e) =>
@@ -416,7 +428,7 @@ namespace KeeLiveSync.UI
             foreach (var a in Accounts.All)
             {
                 var acc = a;
-                signOut.DropDownItems.Add(a.Email, Theme.Avatar(a.Initials, Theme.ScaleScreen(20)), (s, e) => SignOutAccount(acc));
+                signOut.DropDownItems.Add(a.Display, Theme.Avatar(a.Initials, Theme.ScaleScreen(20)), (s, e) => SignOutAccount(acc));
             }
             menu.Items.Add(signOut);
             menu.Items.Add(new ToolStripSeparator());
@@ -501,7 +513,7 @@ namespace KeeLiveSync.UI
                 {
                     ShowError(Text_("Angemeldet wurde „{0}“ statt „{1}“.", "Signed in as \"{0}\" instead of \"{1}\".", ex.Email, address));
                     // Browserseite nur mit der gewünschten Adresse, nicht mit Daten aus der Ausnahme
-                    Accounts.FinishBrowser(false, Text_("Für KeeLiveSync wird „{0}“ gebraucht.", "KeeLiveSync needs \"{0}\".", address));
+                    Accounts.FinishBrowser(false, Text_("Bitte melde dich mit „{0}“ an.", "Please sign in with \"{0}\".", address));
                 }
             }
             catch (Exception ex)
@@ -788,6 +800,19 @@ namespace KeeLiveSync.UI
             {
                 var item = await Graph.ResolveLink(_account.Id, link);
                 ShowLinkChip(link, item);
+                if (item.LinkBlocksDownload)
+                {
+                    ShowError(Text_("Dieser Link verhindert das Herunterladen („Download nicht möglich“). KeeLiveSync kann die Datenbank darüber nicht öffnen – bitte einen Link mit „Kann bearbeiten“ freigeben lassen.",
+                        "This link blocks downloading (\"Can't download\"). KeeLiveSync can't open the database through it – please ask for a link with \"Can edit\"."));
+                    return;
+                }
+                if (item.LinkReadOnly)
+                {
+                    // ohne Schreibrecht kann KeeLiveSync Änderungen nicht hochladen
+                    ShowError(Text_("Dieser Link erlaubt nur Lesen („Kann anzeigen“). KeeLiveSync braucht Schreibrechte, um Änderungen hochzuladen – bitte einen Link mit „Kann bearbeiten“ freigeben lassen.",
+                        "This link only allows reading (\"Can view\"). KeeLiveSync needs write access to upload changes – please ask for a link with \"Can edit\"."));
+                    return;
+                }
                 if (item.IsFolder)
                 {
                     // Link auf einen freigegebenen Ordner: dessen Datenbanken direkt hier im Reiter „Freigabelink“ zur Auswahl
@@ -812,14 +837,107 @@ namespace KeeLiveSync.UI
                 SetSelected(item);
                 SetBusy(false, Text_("Gefunden – mit „Öffnen“ verknüpfen.", "Found – press \"Open\" to link it."));
             }
+            catch (OrgLinkException ex)
+            {
+                await OfferGuest(link, ex.Message);
+            }
+            catch (SignInRequiredException ex) when (ex.GuestRemoved && _account.IsGuest)
+            {
+                // Gast bei der Organisation entfernt: Gastkonto abmelden und mit dem privaten Konto neu anbieten
+                ShowError(Text_("„{1}“ ist bei {0} nicht mehr als Gast eingetragen – der Link allein gibt keinen Zugriff. {0} muss dich neu einladen: die Datenbank oder ihren Ordner noch einmal für „{1}“ freigeben („Bestimmte Personen“). Danach hier „Erneut als Gast anmelden“.",
+                    "\"{1}\" is no longer registered as a guest at {0} – the link alone gives no access. {0} has to invite you again: share the database or its folder with \"{1}\" once more (\"Specific people\"). Then click \"Sign in as a guest again\" here.", _account.TenantName ?? "?", _account.Email));
+                _guestTenant = Tuple.Create(_account.Tenant, _account.TenantName);
+                _linkGuest.Text = Text_("Erneut als Gast anmelden", "Sign in as a guest again");
+                _linkGuest.Visible = true;
+                _linkGuest.BringToFront();
+            }
             catch (GraphException ex) when (ex.Status == System.Net.HttpStatusCode.NotFound || ex.Status == System.Net.HttpStatusCode.Forbidden)
             {
-                ShowError(Text_("Kein Zugriff: Ist die Datei für „{0}“ freigegeben?", "No access: is the file shared with \"{0}\"?", _account.Email));
+                ShowError(_account.IsGuest
+                    ? Text_("Kein Zugriff: Der Link ist nicht für „{0}“ freigegeben. Links für „Personen in der Organisation“ gelten nicht für Gäste – bitte für diese Adresse freigeben lassen („Bestimmte Personen“).",
+                        "No access: the link isn't shared with \"{0}\". Links for \"People in the organization\" don't include guests – please ask to share it with this address (\"Specific people\").", _account.Email)
+                    : Text_("Kein Zugriff: Ist die Datei für „{0}“ freigegeben?", "No access: is the file shared with \"{0}\"?", _account.Email));
             }
             catch (Exception ex)
             {
                 Log.Error("Freigabelink prüfen fehlgeschlagen", ex);
                 ShowError(ex.Message);
+            }
+        }
+
+        /// <summary>
+        /// Organisations-Link mit privatem Konto: vorhandenes Gastkonto bei dieser Organisation nehmen, sonst die Gast-Anmeldung
+        /// anbieten. Gast wird man nur, wenn die Organisation genau diese Adresse eingeladen hat („Bestimmte Personen“).
+        /// </summary>
+        private async Task OfferGuest(string link, string message)
+        {
+            var personal = _account;
+            var tenant = await Accounts.ResolveTenant(link);
+            if (tenant == null)
+            {
+                ShowError(message + " " + Text_("Die Organisation ließ sich aus dem Link nicht ermitteln.", "The organization could not be determined from the link."));
+                return;
+            }
+            var guest = Accounts.All.Where(a => a.Tenant == tenant.Item1).OrderByDescending(a => a.Matches(personal.Email)).FirstOrDefault();
+            if (guest != null)
+            {
+                Log.Info("Organisations-Link: vorhandenes Gastkonto bei " + tenant.Item2 + " verwendet");
+                _account = guest;
+                UpdateAccount();
+                await CheckLink();
+                return;
+            }
+            _guestTenant = tenant;
+            ShowError(message);
+            _linkGuest.Text = Text_("Als Gast bei {0} anmelden", "Sign in as a guest at {0}", tenant.Item2);
+            _linkGuest.Visible = true;
+            _linkGuest.BringToFront();
+        }
+
+        /// <summary>Privates Konto als Gast bei der Organisation des Links anmelden (Mandanten-Anmeldung), dann den Link erneut prüfen</summary>
+        private async Task SignInGuest()
+        {
+            var tenant = _guestTenant;
+            if (tenant == null || _account == null) return;
+            string address = _account.Email;
+            _signInCancel = new CancellationTokenSource();
+            SetBusy(true, Text_("Anmeldung als Gast bei {0} im Browser läuft … (Abbrechen beendet das Warten)", "Signing in as a guest at {0} in your browser … (Cancel stops waiting)", tenant.Item2));
+            _linkError.Text = Text_("Melde dich im Browser mit „{0}“ an, wie gewohnt mit dem Kennwort dieses Kontos. Zeigt Microsoft den Fehler AADSTS50020, hat {1} diese Adresse nicht eingeladen: Dann muss der Ordner für genau diese Adresse freigegeben werden („Bestimmte Personen“, „Kann bearbeiten“) – hier „Abbrechen“.",
+                "Sign in with \"{0}\" in your browser, as usual with this account's password. If Microsoft shows error AADSTS50020, {1} hasn't invited this address: the folder must be shared with exactly this address (\"Specific people\", \"Can edit\") – then press \"Cancel\" here.", address, tenant.Item2);
+            _linkError.ForeColor = Theme.Muted;
+            _linkError.Visible = true;
+            try
+            {
+                var guest = await Accounts.SignIn(_signInCancel.Token, address, tenant: tenant.Item1, tenantName: tenant.Item2);
+                Activate();
+                _account = guest;
+                UpdateAccount();
+                await CheckLink();
+            }
+            catch (WrongAccountException ex)
+            {
+                Activate();
+                SetBusy(false, "");
+                ShowError(Text_("Angemeldet wurde „{0}“ – für die Gast-Anmeldung bitte in Microsofts Kontoauswahl „{1}“ wählen.",
+                    "Signed in as \"{0}\" – for the guest sign-in, please pick \"{1}\" in Microsoft's account selection.", ex.Email, address));
+                Accounts.FinishBrowser(false, Text_("Bitte melde dich mit „{0}“ an. Die Gast-Anmeldung ist nur mit diesem Konto möglich.", "Please sign in with \"{0}\". The guest sign-in only works with this account.", address));
+            }
+            catch (OperationCanceledException)
+            {
+                SetBusy(false, "");
+                ShowError(Text_("Gast-Anmeldung abgebrochen. Gast bei {0} wird „{1}“ nur, wenn {0} den Ordner für genau diese Adresse freigibt („Bestimmte Personen“). Ein Link für „Jeder“ reicht dafür nicht.",
+                    "Guest sign-in cancelled. \"{1}\" only becomes a guest at {0} if {0} shares the folder with exactly this address (\"Specific people\"). A link for \"Anyone\" is not enough.", tenant.Item2, address));
+                Accounts.FinishBrowser(false, Text_("Anmeldung abgebrochen.", "Sign-in cancelled."));
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Gast-Anmeldung fehlgeschlagen", ex);
+                ShowError(Text_("Gast-Anmeldung fehlgeschlagen: ", "Guest sign-in failed: ") + ex.Message);
+                Accounts.FinishBrowserFailed();
+            }
+            finally
+            {
+                _signInCancel = null;
             }
         }
 

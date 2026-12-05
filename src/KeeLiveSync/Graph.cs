@@ -24,6 +24,10 @@ namespace KeeLiveSync
         public string ModifiedBy;
         public string ModifiedByEmail;
         public string OwnerName;
+        /// <summary>Nur bei Freigabelinks: Link ohne Schreibrecht (z. B. „Kann anzeigen“)</summary>
+        public bool LinkReadOnly;
+        /// <summary>Nur bei Freigabelinks: Link verhindert das Herunterladen („Download nicht möglich“)</summary>
+        public bool LinkBlocksDownload;
 
         public bool IsKdbx
         {
@@ -150,7 +154,33 @@ namespace KeeLiveSync
         {
             var err = r.Data.Obj("error");
             Log.Warn(what + ": " + (int)r.Status + " " + err.Str("code") + " – " + err.Str("message"));
-            return new GraphException(r.Status, what + " (" + (int)r.Status + " " + err.Str("code") + ")");
+            return new GraphException(r.Status, what + " (" + (int)r.Status + " " + err.Str("code") + ")") { Code = err.Str("code") };
+        }
+
+        /// <summary>Anzeigename der Organisation des Tokens (z. B. für Gäste „Contoso GmbH“ statt „contoso“); null, wenn nicht lesbar</summary>
+        internal static async Task<string> OrganizationName(string accessToken)
+        {
+            try
+            {
+                var req = new HttpRequestMessage(HttpMethod.Get, Base + "/organization?$select=displayName");
+                req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+                using (var resp = await Http.SendAsync(req).ConfigureAwait(false))
+                {
+                    if (!resp.IsSuccessStatusCode)
+                    {
+                        Log.Info("Name der Organisation nicht lesbar (" + (int)resp.StatusCode + ")");
+                        return null;
+                    }
+                    var first = Json.Parse(await resp.Content.ReadAsStringAsync().ConfigureAwait(false)).Arr("value").FirstOrDefault();
+                    string name = first.Str("displayName");
+                    return string.IsNullOrEmpty(name) ? null : name;
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Info("Name der Organisation nicht lesbar: " + ex.Message);
+                return null;
+            }
         }
 
         internal static async Task<Account> LoadAccount(string accessToken)
@@ -180,9 +210,10 @@ namespace KeeLiveSync
                 account.DriveId = drive.Str("id");
                 account.DriveType = drive.Str("driveType");
             }
-            catch (GraphException ex) when (ex.Status == HttpStatusCode.Forbidden || ex.Status == HttpStatusCode.NotFound)
+            catch (GraphException ex) when (ex.Status == HttpStatusCode.Forbidden || ex.Status == HttpStatusCode.NotFound || ex.Status == HttpStatusCode.Unauthorized)
             {
-                // Konto ohne eigenes OneDrive (keine Lizenz, nicht angelegt, Admin-Konto): Freigabelinks funktionieren trotzdem
+                // Konto ohne eigenes OneDrive (keine Lizenz, nicht angelegt, Admin-Konto; Gäste bekommen 401, obwohl /me mit
+                // demselben Token klappt): Freigabelinks funktionieren trotzdem
                 Log.Warn("Konto ohne eigenes OneDrive: " + account.Email + " (" + (int)ex.Status + ")");
             }
             return account;
@@ -224,17 +255,62 @@ namespace KeeLiveSync
                     continue;
                 }
                 var r = await Send(accountId, HttpMethod.Get, "/shares/" + encoded + "/driveItem?$select=" + ItemSelect).ConfigureAwait(false);
-                if (r.Ok) return DriveItem.From(r.Data);
+                if (r.Ok)
+                {
+                    var item = DriveItem.From(r.Data);
+                    await ReadLinkPermission(accountId, encoded, item).ConfigureAwait(false);
+                    return item;
+                }
                 last = Fail(r, "Freigabelink auflösen");
                 Log.Info("Freigabelink-Form nicht auflösbar (" + (int)r.Status + "): " + candidate);
             }
             var acc = Accounts.Find(accountId);
             var ge = last as GraphException;
-            if (ge != null && acc != null && acc.DriveType == "personal" && link.IndexOf(".sharepoint.com", StringComparison.OrdinalIgnoreCase) >= 0)
-                throw new InvalidOperationException(Text.T("Dieser Link gehört zu einem OneDrive einer Organisation (Microsoft 365). Mit dem privaten Konto „{0}“ lässt er sich nicht öffnen – bitte mit einem Konto dieser Organisation anmelden.",
-                    "This link belongs to an organization's OneDrive (Microsoft 365). It can't be opened with the personal account \"{0}\" – please sign in with an account of that organization.", acc.Email));
+            string host = Uri.IsWellFormedUriString(link.Trim(), UriKind.Absolute) ? new Uri(link.Trim()).Host.ToLowerInvariant() : "";
+            if (ge != null && ge.Code == "sharingPasswordRequired")
+                throw new InvalidOperationException(Text.T("Dieser Link ist mit einem Kennwort geschützt. Solche Links lassen sich über Microsoft Graph nicht öffnen – bitte einen Link ohne Kennwort für deine Adresse erstellen lassen.",
+                    "This link is protected by a password. Such links can't be opened through Microsoft Graph – please ask for a link without a password for your address."));
+            // privates Konto (normale Anmeldung), SharePoint-Link: nur als Gast der Organisation erreichbar (Graph antwortet 308)
+            if (ge != null && acc != null && !acc.IsGuest && acc.DriveType == "personal" && host.EndsWith(".sharepoint.com", StringComparison.Ordinal))
+                throw new OrgLinkException(Text.T("Dieser Link gehört zu einem OneDrive einer Organisation (Microsoft 365). Mit dem privaten Konto „{0}“ lässt er sich nur als Gast dieser Organisation öffnen.",
+                    "This link belongs to an organization's OneDrive (Microsoft 365). With the personal account \"{0}\" it can only be opened as a guest of that organization.", acc.Email));
+            // Firmen- oder Gastkonto, Link aus einem privaten OneDrive: Graph sucht ihn in der Firmenwelt und findet ihn nicht
+            if (ge != null && acc != null && acc.DriveType != "personal" && (host == "1drv.ms" || host == "onedrive.live.com"))
+                throw new InvalidOperationException(Text.T("Dieser Link stammt aus einem privaten OneDrive. Mit einem Konto einer Organisation lässt er sich nicht öffnen – bitte ein privates Microsoft-Konto hinzufügen („Konto wechseln“).",
+                    "This link comes from a personal OneDrive. It can't be opened with an organization account – please add a personal Microsoft account (\"Switch account\")."));
             throw last ?? new InvalidOperationException(Text.T("Der Link ist zu lang. Bitte in OneDrive über „Teilen“ → „Link kopieren“ einen Freigabelink erzeugen.",
                 "The link is too long. Please create a sharing link in OneDrive via \"Share\" → \"Copy link\"."));
+        }
+
+        /// <summary>
+        /// Einstellung des Links (https://learn.microsoft.com/graph/api/resources/permission): „Kann anzeigen“ = roles read,
+        /// „Kann bearbeiten“ = write, „Download nicht möglich“ = type blocksDownload. Fehler hier verhindern das Öffnen nicht.
+        /// </summary>
+        private static async Task ReadLinkPermission(string accountId, string encoded, DriveItem item)
+        {
+            try
+            {
+                var r = await Send(accountId, HttpMethod.Get, "/shares/" + encoded + "/permission?$select=roles,link").ConfigureAwait(false);
+                if (!r.Ok)
+                {
+                    Log.Info("Rechte des Freigabelinks nicht lesbar (" + (int)r.Status + ")");
+                    return;
+                }
+                var roles = new List<string>();
+                object v;
+                var list = r.Data.TryGetValue("roles", out v) ? v as System.Collections.ArrayList : null;
+                if (list != null) foreach (object o in list) roles.Add(Convert.ToString(o));
+                var link = r.Data.Obj("link");
+                string type = link.Str("type");
+                bool prevents = string.Equals(link.Str("preventsDownload"), "true", StringComparison.OrdinalIgnoreCase);
+                item.LinkReadOnly = roles.Count > 0 && !roles.Contains("write");
+                item.LinkBlocksDownload = prevents || type == "blocksDownload";
+                Log.Info("Freigabelink: Rollen " + string.Join(",", roles) + ", Typ " + (type ?? "?") + (prevents ? ", kein Download" : ""));
+            }
+            catch (Exception ex)
+            {
+                Log.Info("Rechte des Freigabelinks nicht lesbar: " + ex.Message);
+            }
         }
 
         /// <summary>
@@ -253,7 +329,8 @@ namespace KeeLiveSync
                 string share = query["share"];
                 if (m.Success && !string.IsNullOrEmpty(share))
                     list.Add(uri.Scheme + "://" + uri.Host + "/:" + m.Groups[1].Value + ":/g/" + m.Groups[2].Value + "/" + m.Groups[3].Value + "/" + share);
-                if (!string.IsNullOrEmpty(uri.Query) && string.IsNullOrEmpty(share))
+                // Ordneransicht /my?id=… braucht ihren Parameter, ohne ihn verweist die Adresse auf nichts
+                if (!string.IsNullOrEmpty(uri.Query) && string.IsNullOrEmpty(share) && uri.AbsolutePath != "/my")
                 {
                     // Zusatzparameter wie csf=1&web=1 weglassen, Freigabeschlüssel e=… behalten
                     string e = query["e"];
@@ -333,9 +410,19 @@ namespace KeeLiveSync
         }
     }
 
+    /// <summary>Link einer Organisation mit einem privaten Konto geöffnet: Gast-Anmeldung bei dieser Organisation anbieten</summary>
+    internal sealed class OrgLinkException : Exception
+    {
+        public OrgLinkException(string message) : base(message)
+        {
+        }
+    }
+
     internal sealed class GraphException : Exception
     {
         public readonly HttpStatusCode Status;
+        /// <summary>Fehlercode von Graph, z. B. accessDenied oder sharingPasswordRequired</summary>
+        public string Code;
 
         public GraphException(HttpStatusCode status, string message) : base(message)
         {

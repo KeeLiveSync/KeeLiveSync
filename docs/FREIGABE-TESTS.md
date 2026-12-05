@@ -73,8 +73,11 @@ Hinweise:
 | Empfängerkreis | `scope`: `anonymous`, `users`, `organization`, `existingAccess` |
 | Kennwort | `hasPassword` (nur für den Besitzer sichtbar; alle anderen bekommen 403) |
 
+„Download nicht möglich“ bot im Test nur das private OneDrive an, der Freigabedialog der Organisation nur
+„Kann bearbeiten“ und „Kann anzeigen“.
+
 Achtung: Die Rolle beschreibt den **Link**, nicht die eigenen Rechte. Der Besitzer bekommt über einen
-Nur-Lesen-Link ebenfalls `read`. Für Hinweise taugt sie, als Sperre nicht – ob Schreiben geht, zeigt
+Nur-Lesen-Link ebenfalls `read`. Ob Schreiben wirklich geht, zeigt
 verlässlich erst das Hochladen.
 
 ## Kennwortgeschützte Links
@@ -99,7 +102,7 @@ Inoffizielle Download-URLs (`download=1`) erlauben höchstens Lesen und sind nic
 | Link öffnen als Gast | – | immer mit `Prefer: redeemSharingLinkIfNecessary` |
 | Kennwort am Link | 403 `sharingPasswordRequired` | „Kennwortgeschützte Links werden nicht unterstützt“ |
 | `preventsDownload: true` | 200 | „Dieser Link verhindert das Herunterladen“ |
-| `roles: read` | 200 | Hinweis „Link erlaubt nur Lesen“ (keine Sperre) |
+| `roles` ohne `write` | 200 | Fehler „Link erlaubt nur Lesen“ – ohne Schreibrecht kann KeeLiveSync nicht hochladen |
 | sonstiges 403 | 403 `accessDenied` | „Dieser Link ist nicht für ‚<adresse>‘ freigegeben“ |
 
 Empfehlung für Nutzer: Für Personen mit privatem Microsoft-Konto immer **„Von Ihnen ausgewählte
@@ -149,6 +152,21 @@ Getestet über einen „Jeder, kann bearbeiten“-Link, den der Gast eingelöst 
 | Änderung durch den Gast selbst | Benachrichtigung nach ca. 30 s |
 | Änderung durch das Mitglied (Besitzer) | Benachrichtigung beim Gast nach ca. 30 s |
 | Löschen durch den Gast | 403 `accessDenied` (Löschen war über diesen Link nicht erlaubt; für KeeLiveSync unerheblich) |
+
+## Gastkonto entfernt und neu eingeladen
+
+Getestet in KeeLiveSync (0.5.0 in Arbeit), Gast „Privat A“ im Verzeichnis der Organisation gelöscht:
+
+| Schritt | Ergebnis |
+|---|---|
+| `GET /me/drive` als Gast | 401 (auch vor dem Löschen) – Gäste haben kein eigenes OneDrive, `/me` klappt mit demselben Token |
+| Token erneuern nach dem Löschen | 400 `invalid_grant`, AADSTS50020 („does not exist in tenant“) – sofort |
+| Neue Anmeldung als Gast | Microsoft zeigt AADSTS50020 in der Kontoauswahl und bietet andere Konten an; keine Rückmeldung an die App |
+| Neue Freigabe („Bestimmte Personen“) an dieselbe Adresse, dann Anmeldung | klappt; der Gast hat eine **neue Objekt-ID** |
+| `GET /organization?$select=displayName` als Gast | Anzeigename der Organisation |
+
+Folgerung: Verknüpfungen eines Gastkontos müssen nach einer neuen Einladung auf die neue ID umziehen. Ob ein nur
+gesperrter Gast einen anderen Code bekommt (vermutlich AADSTS50057), ist nicht getestet.
 
 ## Noch offen
 

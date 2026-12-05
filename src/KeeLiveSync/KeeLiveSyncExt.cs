@@ -50,6 +50,7 @@ namespace KeeLiveSync
             _badge.OptionsRequested += ShowOptions;
             _badge.SignInRequested += ReSignIn;
             _engine.SignInNeeded += OnSignInNeeded;
+            Accounts.AccountReplaced += OnAccountReplaced;
             // im Infobereich/minimiert keine Einblendungen; beim Zurückholen gesammelt anzeigen
             host.MainWindow.Resize += (s, e) => ShowPending();
             host.MainWindow.VisibleChanged += (s, e) => ShowPending();
@@ -243,10 +244,26 @@ namespace KeeLiveSync
             else t.ActionClicked += () => _engine.Activate(s);
         }
 
+        private void OnAccountReplaced(string oldId, string newId)
+        {
+            if (_host.MainWindow.InvokeRequired) _host.MainWindow.BeginInvoke(new Action(() => _engine.MoveAccount(oldId, newId)));
+            else _engine.MoveAccount(oldId, newId);
+        }
+
         private void OnSignInNeeded(string accountId)
         {
             var acc = Accounts.Find(accountId);
-            string who = acc != null ? acc.Email : Text.T("deinem Microsoft-Konto", "your Microsoft account");
+            string who = acc != null ? acc.Display : Text.T("deinem Microsoft-Konto", "your Microsoft account");
+            if (acc != null && Accounts.IsRemovedGuest(accountId))
+            {
+                // erneute Anmeldung hilft nicht: erst eine neue Freigabe an diese Adresse macht das Konto wieder zum Gast
+                var g = Toast.Show(_host.MainWindow, Text.T("Kein Gastzugang mehr", "Guest access ended"),
+                    Text.T("„{1}“ ist bei {0} nicht mehr als Gast eingetragen. Du arbeitest mit der lokalen Kopie weiter. Hat {0} die Datenbank erneut für diese Adresse freigegeben, melde dich neu an.",
+                        "\"{1}\" is no longer registered as a guest at {0}. You keep working with the local copy. Once {0} has shared the database with this address again, sign in again.", acc.TenantName ?? "?", acc.Email),
+                    Text.T("Erneut als Gast anmelden", "Sign in as a guest again"), Theme.Warn);
+                if (g != null) g.ActionClicked += () => ReSignIn(accountId);
+                return;
+            }
             var t = Toast.Show(_host.MainWindow, Text.T("Anmeldung abgelaufen", "Sign-in expired"),
                 Text.T("Bitte bei {0} neu anmelden. Bis dahin arbeitest du mit der lokalen Kopie.",
                     "Please sign in to {0} again. Until then you work with the local copy.", who),
@@ -268,8 +285,12 @@ namespace KeeLiveSync
                     string wrong = null;
                     try
                     {
-                        var acc = await Accounts.SignIn(cts.Token, expected != null ? expected.Email : null);
-                        if (acc.Id != accountId) wrong = acc.Email;
+                        var acc = await Accounts.SignIn(cts.Token, expected != null ? expected.Email : null,
+                            tenant: expected != null ? expected.Tenant : null, tenantName: expected != null ? expected.TenantName : null);
+                        // neu eingeladener Gast: neue ID, das alte Konto samt Datenbanken ist bereits umgezogen (AccountReplaced)
+                        if (acc.Id != accountId && !(expected != null && expected.IsGuest && acc.Tenant == expected.Tenant && Accounts.Find(accountId) == null))
+                            wrong = acc.Email;
+                        else accountId = acc.Id;
                     }
                     catch (WrongAccountException ex)
                     {
@@ -278,10 +299,10 @@ namespace KeeLiveSync
                     if (wrong != null)
                     {
                         Log.Warn("Erneute Anmeldung mit anderem Konto: " + wrong);
-                        Accounts.FinishBrowser(false, Text.T("Für diese Datenbank wird „{0}“ gebraucht.", "This database needs \"{0}\".", expected != null ? expected.Email : "?"));
+                        Accounts.FinishBrowser(false, Text.T("Diese Datenbank ist mit „{0}“ verbunden. Bitte melde dich mit diesem Konto an.", "This database is linked to \"{0}\". Please sign in with this account.", expected != null ? expected.Email : "?"));
                         MessageBox.Show(_host.MainWindow,
-                            Text.T("Du hast dich mit „{0}“ angemeldet. Für diese Datenbank wird aber „{1}“ gebraucht.",
-                                "You signed in as \"{0}\", but this database needs \"{1}\".",
+                            Text.T("Du hast dich mit „{0}“ angemeldet. Diese Datenbank ist aber mit „{1}“ verbunden – bitte melde dich mit diesem Konto an.",
+                                "You signed in as \"{0}\", but this database is linked to \"{1}\" – please sign in with this account.",
                                 wrong, expected != null ? expected.Email : "?"),
                             "KeeLiveSync", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                         return;

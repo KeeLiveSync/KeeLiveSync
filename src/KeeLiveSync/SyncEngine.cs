@@ -138,6 +138,20 @@ namespace KeeLiveSync
         internal event Action<string> SignInNeeded;
         private readonly HashSet<string> _signInAsked = new HashSet<string>();
 
+        /// <summary>Datenbanken vom alten auf das neue Konto umziehen (neu eingeladener Gast) und gleich abgleichen</summary>
+        internal void MoveAccount(string oldId, string newId)
+        {
+            foreach (var key in _channels.Keys.Where(k => k.StartsWith(oldId + "|", StringComparison.Ordinal)).ToList())
+            {
+                _channels[key].Stop();
+                _channels.Remove(key);
+            }
+            _signInAsked.Remove(oldId);
+            int n = Links.ReplaceAccount(oldId, newId);
+            Log.Info(n + " Verknüpfung(en) auf neues Konto umgezogen");
+            Resume(newId);
+        }
+
         /// <summary>Nach erneuter Anmeldung: alle Datenbanken dieses Kontos sofort wieder abgleichen</summary>
         internal void Resume(string accountId)
         {
@@ -196,8 +210,8 @@ namespace KeeLiveSync
                 int code = (int)g.Status;
                 if (code == 404) return Text.T("Die Datei wurde in OneDrive nicht gefunden (verschoben oder gelöscht?).",
                     "The file was not found in OneDrive (moved or deleted?).");
-                if (code == 403) return Text.T("Kein Zugriff mehr auf die Datei in OneDrive (Freigabe aufgehoben?).",
-                    "No access to the file in OneDrive anymore (sharing removed?).");
+                if (code == 403) return Text.T("OneDrive verweigert den Zugriff auf die Datei (Freigabe aufgehoben oder nur zum Lesen freigegeben?).",
+                    "OneDrive denies access to the file (sharing removed or shared read-only?).");
                 if (code >= 500) return Text.T("OneDrive ist gerade nicht erreichbar.", "OneDrive is currently unavailable.");
                 return Text.T("OneDrive hat die Anfrage abgelehnt (Fehler {0}).", "OneDrive rejected the request (error {0}).", code);
             }

@@ -22,6 +22,21 @@ namespace KeeLiveSync
         public string DriveId { get; set; }
         public string DriveType { get; set; }
         public string Upn { get; set; }
+        /// <summary>Mandanten-ID einer Organisation, bei der das Konto als Gast angemeldet ist; leer = normale Anmeldung</summary>
+        public string Tenant { get; set; }
+        /// <summary>Kurzname dieser Organisation für die Anzeige (z. B. „contoso“ aus contoso-my.sharepoint.com)</summary>
+        public string TenantName { get; set; }
+
+        public bool IsGuest
+        {
+            get { return !string.IsNullOrEmpty(Tenant); }
+        }
+
+        /// <summary>Adresse für die Anzeige, bei Gästen mit Organisation</summary>
+        public string Display
+        {
+            get { return IsGuest ? Text.T("{0} · Gast bei {1}", "{0} · guest at {1}", Email, TenantName ?? "?") : Email; }
+        }
 
         /// <summary>true, wenn die Adresse zu diesem Konto gehört (Mail-Adresse oder Anmeldename)</summary>
         public bool Matches(string address)
@@ -75,7 +90,20 @@ namespace KeeLiveSync
             Log.Info("Seite zur Administratorzustimmung geöffnet");
             Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
         }
-        private const string Authority = "https://login.microsoftonline.com/common/oauth2/v2.0/";
+        /// <summary>
+        /// Anmeldeadresse: normal „common“ (Microsoft wählt den Heimat-Mandanten des Kontos), für Gäste der Mandant der
+        /// Organisation – nur so bekommt ein privates Konto Zugriff auf deren Freigaben (B2B-Gast)
+        /// </summary>
+        private static string Authority(string tenant)
+        {
+            return "https://login.microsoftonline.com/" + (string.IsNullOrEmpty(tenant) ? "common" : tenant) + "/oauth2/v2.0/";
+        }
+
+        private static string TenantOf(string accountId)
+        {
+            var acc = Find(accountId);
+            return acc != null ? acc.Tenant : null;
+        }
         private const string Scopes = "Files.ReadWrite.All offline_access User.Read";
 
         private static readonly HttpClient Http = new HttpClient();
@@ -83,6 +111,19 @@ namespace KeeLiveSync
         private static List<Account> _list;
         private static readonly Dictionary<string, Tuple<string, DateTime>> AccessTokens = new Dictionary<string, Tuple<string, DateTime>>();
         private static readonly Dictionary<string, SemaphoreSlim> RefreshLocks = new Dictionary<string, SemaphoreSlim>();
+        private static readonly HashSet<string> RemovedGuests = new HashSet<string>();
+
+        /// <summary>
+        /// Altes Konto wurde durch ein neues ersetzt (alte ID, neue ID): Ein entfernter und neu eingeladener Gast bekommt bei der
+        /// Organisation eine neue ID, verknüpfte Datenbanken müssen mit umziehen
+        /// </summary>
+        internal static event Action<string, string> AccountReplaced;
+
+        /// <summary>true, wenn die Organisation dieses Gastkonto entfernt hat (beim letzten Erneuern der Anmeldung festgestellt)</summary>
+        internal static bool IsRemovedGuest(string accountId)
+        {
+            lock (Sync) return RemovedGuests.Contains(accountId);
+        }
 
         private static string ListFile
         {
@@ -170,7 +211,10 @@ namespace KeeLiveSync
         /// <param name="forceLogin">Microsoft fragt das Kennwort neu ab, statt eine bestehende Browser-Anmeldung zu nehmen</param>
         /// <param name="silent">ohne jede Eingabe (prompt=none): Microsoft meldet das Konto aus der Browser-Sitzung an oder
         /// antwortet sofort mit einem Fehler (z. B. consent_required, wenn die Freigabe für die Organisation fehlt)</param>
-        internal static async Task<Account> SignIn(CancellationToken cancel, string loginHint = null, bool forceLogin = false, bool silent = false)
+        /// <param name="tenant">Mandanten-ID einer Organisation: Anmeldung als Gast dort (<see cref="ResolveTenant"/>)</param>
+        /// <param name="tenantName">Kurzname der Organisation für die Anzeige</param>
+        internal static async Task<Account> SignIn(CancellationToken cancel, string loginHint = null, bool forceLogin = false, bool silent = false,
+            string tenant = null, string tenantName = null)
         {
             byte[] buf = new byte[32];
             using (var rng = RandomNumberGenerator.Create()) rng.GetBytes(buf);
@@ -181,10 +225,10 @@ namespace KeeLiveSync
 
             string redirect;
             var listener = StartListener(out redirect);
-            Log.Info("Anmeldung gestartet" + (string.IsNullOrEmpty(loginHint) ? "" : " (" + loginHint + ")"));
+            Log.Info("Anmeldung gestartet" + (string.IsNullOrEmpty(loginHint) ? "" : " (" + loginHint + ")") + (string.IsNullOrEmpty(tenant) ? "" : ", als Gast bei " + tenantName));
             try
             {
-                string url = Authority + "authorize?client_id=" + ClientId
+                string url = Authority(tenant) + "authorize?client_id=" + ClientId
                              + "&response_type=code&response_mode=query"
                              + (string.IsNullOrEmpty(loginHint) ? "&prompt=select_account" : "&login_hint=" + Uri.EscapeDataString(loginHint))
                              + (forceLogin ? "&prompt=login" : silent ? "&prompt=none" : "")
@@ -201,10 +245,23 @@ namespace KeeLiveSync
                 {
                     { "client_id", ClientId }, { "grant_type", "authorization_code" }, { "code", query["code"] },
                     { "redirect_uri", redirect }, { "code_verifier", verifier }, { "scope", Scopes }
-                });
+                }, tenant);
                 string access = tokens.Str("access_token");
                 var account = await Graph.LoadAccount(access);
-                if (!string.IsNullOrEmpty(loginHint) && !account.Matches(loginHint) && account.DriveType == "personal")
+                account.Tenant = string.IsNullOrEmpty(tenant) ? null : tenant;
+                account.TenantName = string.IsNullOrEmpty(tenant) ? null : (await Graph.OrganizationName(access) ?? tenantName);
+                if (account.IsGuest && (account.Upn ?? "").IndexOf("#EXT#", StringComparison.OrdinalIgnoreCase) < 0)
+                {
+                    // In Microsofts Kontoauswahl wurde ein Mitglied der Organisation gewählt statt des privaten Kontos: kein Gast
+                    Log.Warn("Gast-Anmeldung mit einem Konto der Organisation selbst: " + account.Email);
+                    throw new WrongAccountException(account.Email, !string.IsNullOrEmpty(account.DriveId));
+                }
+                if (account.IsGuest && !string.IsNullOrEmpty(loginHint) && !account.Matches(loginHint))
+                {
+                    // Gast: Graph liefert die eingeladene Adresse, die von der eingegebenen (Alias) abweichen kann
+                    Log.Info("Gast mit anderer Adresse angemeldet: " + account.Email + " statt " + loginHint);
+                }
+                else if (!string.IsNullOrEmpty(loginHint) && !account.Matches(loginHint) && account.DriveType == "personal")
                 {
                     // Private Microsoft-Konten haben oft mehrere Adressen (z. B. outlook.de und outlook.com), Graph liefert nur
                     // die Hauptadresse – kein Fehler. Die Prüfung gilt Firmenkonten, bei denen sich ein Administrator anmelden kann.
@@ -224,7 +281,20 @@ namespace KeeLiveSync
                     Save();
                     AccessTokens[account.Id] = Tuple.Create(access, DateTime.UtcNow.AddSeconds(tokens.Long("expires_in") - 300));
                 }
-                Log.Info("Angemeldet: " + account.Email + " (" + account.DriveType + ")");
+                if (account.IsGuest)
+                {
+                    // frühere Gastkonten derselben Adresse bei derselben Organisation (vor dem Entfernen) ersetzen
+                    foreach (var old in All.Where(a => a.Id != account.Id && a.Tenant == account.Tenant
+                                                       && (a.Matches(account.Email) || (!string.IsNullOrEmpty(loginHint) && a.Matches(loginHint)))).ToList())
+                    {
+                        Log.Info("Früheres Gastkonto ersetzt: " + Log.Short(old.Id) + " → " + Log.Short(account.Id));
+                        lock (Sync) RemovedGuests.Remove(old.Id);
+                        Remove(old.Id);
+                        var h = AccountReplaced;
+                        if (h != null) h(old.Id, account.Id);
+                    }
+                }
+                Log.Info("Angemeldet: " + account.Email + " (" + (account.IsGuest ? "Gast bei " + account.TenantName : account.DriveType) + ")");
                 FinishBrowser(true, null);
                 return account;
             }
@@ -312,7 +382,9 @@ namespace KeeLiveSync
             collect(cu, @"Software\Microsoft\Windows NT\CurrentVersion\WorkplaceJoin\JoinInfo", "UserEmail");
             collect(Microsoft.Win32.Registry.LocalMachine, @"SYSTEM\CurrentControlSet\Control\CloudDomainJoin\JoinInfo", "UserEmail");
             collect(cu, @"Software\Microsoft\IdentityCRL\UserExtendedProperties", null);
-            var signedIn = All.Select(a => a.Email).Concat(All.Select(a => a.Upn)).Where(x => x != null).ToList();
+            // Gastkonten zählen nicht: ihr privates Konto selbst ist damit noch nicht angemeldet
+            var own = All.Where(a => !a.IsGuest).ToList();
+            var signedIn = own.Select(a => a.Email).Concat(own.Select(a => a.Upn)).Where(x => x != null).ToList();
             return found.Where(a => !string.IsNullOrWhiteSpace(a) && a.Contains("@"))
                 .Select(a => a.Trim())
                 .Distinct(StringComparer.OrdinalIgnoreCase)
@@ -504,20 +576,80 @@ namespace KeeLiveSync
             ctx.Response.Close();
         }
 
-        private static async Task<Dictionary<string, object>> TokenRequest(Dictionary<string, string> form)
+        private static async Task<Dictionary<string, object>> TokenRequest(Dictionary<string, string> form, string tenant)
         {
-            var resp = await Http.PostAsync(Authority + "token", new FormUrlEncodedContent(form)).ConfigureAwait(false);
+            var resp = await Http.PostAsync(Authority(tenant) + "token", new FormUrlEncodedContent(form)).ConfigureAwait(false);
             string body = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
             var data = Json.Parse(body);
             if (!resp.IsSuccessStatusCode)
             {
                 string err = data.Str("error");
                 Log.Warn("Token-Anfrage " + (int)resp.StatusCode + ": " + err + " – " + data.Str("error_description"));
+                // AADSTS50020 beim Erneuern: Die Organisation hat den Gast entfernt – eine neue Anmeldung hilft erst nach neuer Einladung
+                if (err == "invalid_grant" && !string.IsNullOrEmpty(tenant) && (data.Str("error_description") ?? "").Contains("AADSTS50020"))
+                    throw new SignInRequiredException(true);
                 if (err == "invalid_grant" || err == "interaction_required")
                     throw new SignInRequiredException();
                 throw new HttpRequestException("Token " + (int)resp.StatusCode + " " + err);
             }
             return data;
+        }
+
+        /// <summary>
+        /// Organisation hinter einem SharePoint-Link: aus contoso-my.sharepoint.com bzw. contoso.sharepoint.com wird
+        /// contoso.onmicrosoft.com, die Mandanten-ID steht im „issuer“ der öffentlichen OpenID-Konfiguration.
+        /// Null, wenn der Link nicht zu SharePoint gehört oder Microsoft die Organisation nicht kennt.
+        /// </summary>
+        internal static async Task<Tuple<string, string>> ResolveTenant(string link)
+        {
+            Uri uri;
+            if (!Uri.TryCreate(link, UriKind.Absolute, out uri)) return null;
+            string host = uri.Host.ToLowerInvariant();
+            if (!host.EndsWith(".sharepoint.com", StringComparison.Ordinal)) return null;
+            string name = host.Substring(0, host.Length - ".sharepoint.com".Length);
+            if (name.EndsWith("-my", StringComparison.Ordinal)) name = name.Substring(0, name.Length - 3);
+            if (name.Length == 0 || name.Contains(".")) return null;
+            try
+            {
+                var resp = await Http.GetAsync("https://login.microsoftonline.com/" + name + ".onmicrosoft.com/v2.0/.well-known/openid-configuration").ConfigureAwait(false);
+                if (!resp.IsSuccessStatusCode)
+                {
+                    Log.Warn("Organisation „" + name + "“ nicht gefunden (" + (int)resp.StatusCode + ")");
+                    return null;
+                }
+                var m = System.Text.RegularExpressions.Regex.Match(Json.Parse(await resp.Content.ReadAsStringAsync().ConfigureAwait(false)).Str("issuer") ?? "",
+                    @"^https://login\.microsoftonline\.com/([0-9a-f-]{36})/");
+                if (!m.Success) return null;
+                string display = await BrandName(name + ".onmicrosoft.com").ConfigureAwait(false) ?? name;
+                Log.Info("Organisation „" + display + "“: Mandant " + m.Groups[1].Value);
+                return Tuple.Create(m.Groups[1].Value, display);
+            }
+            catch (Exception ex)
+            {
+                Log.Warn("Organisation „" + name + "“ nicht ermittelbar: " + ex.Message);
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// Anzeigename der Organisation vor der Anmeldung („FederationBrandName“ von Microsofts Anmeldedienst, den auch die
+        /// Microsoft-Anmeldeseite nutzt; nicht offiziell dokumentiert, daher nur als Zusatz). Gesendet wird eine
+        /// Platzhalteradresse der Domain, keine Benutzerdaten. Null, wenn nicht verfügbar.
+        /// </summary>
+        private static async Task<string> BrandName(string domain)
+        {
+            try
+            {
+                var resp = await Http.GetAsync("https://login.microsoftonline.com/getuserrealm.srf?json=1&login=" + Uri.EscapeDataString("user@" + domain)).ConfigureAwait(false);
+                if (!resp.IsSuccessStatusCode) return null;
+                string brand = Json.Parse(await resp.Content.ReadAsStringAsync().ConfigureAwait(false)).Str("FederationBrandName");
+                return string.IsNullOrWhiteSpace(brand) ? null : brand.Trim();
+            }
+            catch (Exception ex)
+            {
+                Log.Info("Name der Organisation nicht abrufbar: " + ex.Message);
+                return null;
+            }
         }
 
         internal static void ForgetAccessToken(string accountId)
@@ -545,10 +677,19 @@ namespace KeeLiveSync
                 }
                 string rt = LoadRefreshToken(accountId);
                 if (rt == null) throw new SignInRequiredException();
-                var tokens = await TokenRequest(new Dictionary<string, string>
+                Dictionary<string, object> tokens;
+                try
                 {
-                    { "client_id", ClientId }, { "grant_type", "refresh_token" }, { "refresh_token", rt }, { "scope", Scopes }
-                }).ConfigureAwait(false);
+                    tokens = await TokenRequest(new Dictionary<string, string>
+                    {
+                        { "client_id", ClientId }, { "grant_type", "refresh_token" }, { "refresh_token", rt }, { "scope", Scopes }
+                    }, TenantOf(accountId)).ConfigureAwait(false);
+                }
+                catch (SignInRequiredException ex) when (ex.GuestRemoved)
+                {
+                    lock (Sync) RemovedGuests.Add(accountId);
+                    throw;
+                }
                 string newRt = tokens.Str("refresh_token");
                 if (!string.IsNullOrEmpty(newRt)) SaveRefreshToken(accountId, newRt);
                 string at = tokens.Str("access_token");
@@ -566,9 +707,15 @@ namespace KeeLiveSync
     /// <summary>Refresh-Token fehlt, abgelaufen oder widerrufen: erneute Anmeldung nötig</summary>
     internal sealed class SignInRequiredException : Exception
     {
-        public SignInRequiredException()
-            : base(Text.T("Bitte erneut bei Microsoft anmelden.", "Please sign in to Microsoft again."))
+        /// <summary>Die Organisation hat das Gastkonto entfernt (AADSTS50020)</summary>
+        public readonly bool GuestRemoved;
+
+        public SignInRequiredException(bool guestRemoved = false)
+            : base(guestRemoved
+                ? Text.T("Das Konto ist bei der Organisation nicht mehr als Gast eingetragen.", "The account is no longer registered as a guest at the organization.")
+                : Text.T("Bitte erneut bei Microsoft anmelden.", "Please sign in to Microsoft again."))
         {
+            GuestRemoved = guestRemoved;
         }
     }
 }

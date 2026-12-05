@@ -98,6 +98,22 @@ namespace KeeLiveSync
             }
         }
 
+        /// <summary>Verknüpfungen eines Kontos auf ein anderes umschreiben (neu eingeladener Gast hat eine neue ID)</summary>
+        internal static int ReplaceAccount(string oldId, string newId)
+        {
+            int n = 0;
+            lock (Sync)
+            {
+                foreach (var l in All.Where(l => l.AccountId == oldId))
+                {
+                    l.AccountId = newId;
+                    n++;
+                }
+            }
+            if (n > 0) Save();
+            return n;
+        }
+
         internal static void Save()
         {
             lock (Sync)
