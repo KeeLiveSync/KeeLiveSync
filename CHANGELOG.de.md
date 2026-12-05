@@ -21,6 +21,10 @@ Deutsche Fassung von [CHANGELOG.md](CHANGELOG.md), ab Version 0.5.1. Jede Versio
 - Versionshinweise: Der Link zur deutschen Fassung springt dorthin.
 - Das Release enthält nur noch ein Setup, `KeeLiveSync-Setup.exe`.
 
+### Behoben
+- Setup: Ein laufendes KeePass wird auch bei der ersten Installation erkannt und geschlossen, wenn KeeLiveSync
+  noch nicht installiert war.
+
 ## [0.5.1] – 2026-12-05
 
 ### Neu

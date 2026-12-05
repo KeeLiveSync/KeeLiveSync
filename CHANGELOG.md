@@ -22,6 +22,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Release notes: the link to the German version jumps there.
 - The release contains only one setup, `KeeLiveSync-Setup.exe`.
 
+### Fixed
+- Setup: a running KeePass is also recognized and closed on the first installation, when KeeLiveSync was not
+  installed yet.
+
 ## [0.5.1] – 2026-12-05
 
 ### Added
