@@ -1,9 +1,9 @@
 ; KeeLiveSync – Setup für das KeePass-Plugin (Inno Setup 6)
 ; Baut die Release-Action: iscc /DAppVersion=1.2.3 /DSourceDir=..\release\KeeLiveSync installer\KeeLiveSync.iss
 ; Kopiert KeeLiveSync.dll in den Plugins-Ordner von KeePass (installiert oder portabel); eine vorhandene
-; KeeLiveSync.dll unter Plugins\ wird an ihrem Ort ersetzt. Läuft KeePass mit dieser DLL, bietet das Setup an, es
-; zu schließen (Restart Manager: nur Prozesse, die genau diese Datei geladen haben, keine anderen KeePass-Instanzen),
-; und am Ende, KeePass wieder zu starten.
+; KeeLiveSync.dll unter Plugins\ wird an ihrem Ort ersetzt. Läuft KeePass aus diesem Ordner, bietet das Setup an, es
+; zu schließen (Restart Manager: nur Prozesse mit dieser KeePass.exe oder dieser DLL, keine KeePass-Instanzen aus
+; anderen Ordnern), und am Ende, KeePass wieder zu starten.
 ; Kein Deinstallationsprogramm, kein Eintrag unter "Apps"/"Programme und Features": entfernt wird das Plugin
 ; wie jedes KeePass-Plugin durch Löschen der DLL.
 ; Aufruf aus dem Plugin (Update): /SP- /KLSUPDATE /LANG=de|en /DIR="<KeePass-Ordner>" /CURRENTUSER|/ALLUSERS
@@ -35,7 +35,8 @@ CreateUninstallRegKey=no
 ; Programme-Ordner braucht Administratorrechte; das Plugin gibt /CURRENTUSER mit, wenn der Ordner beschreibbar ist
 PrivilegesRequired=admin
 PrivilegesRequiredOverridesAllowed=commandline
-; Seite „Anwendungen automatisch schließen“, wenn KeePass die DLL geladen hat
+; Seite „Anwendungen automatisch schließen“, wenn KeePass aus dem gewählten Ordner läuft (KeePass.exe zusätzlich
+; in RegisterExtraCloseApplicationsResources, damit es auch bei der ersten Installation erkannt wird)
 CloseApplications=yes
 CloseApplicationsFilter=*.dll
 ; KeePass meldet sich nicht beim Restart Manager an; den Neustart übernimmt [Run]
@@ -64,15 +65,15 @@ Name: "en"; MessagesFile: "compiler:Default.isl"
 
 [Messages]
 de.WelcomeLabel1=KeeLiveSync {#AppVersion} installieren
-de.WelcomeLabel2=Das Setup installiert KeeLiveSync {#AppVersion} als Plugin in KeePass.%n%nVerwendet ein laufendes KeePass gerade KeeLiveSync, wird es dafür kurz geschlossen. Am Ende kannst du KeePass wieder starten.
+de.WelcomeLabel2=Das Setup installiert KeeLiveSync {#AppVersion} als Plugin in KeePass.%n%nEin laufendes KeePass wird dafür kurz geschlossen. Am Ende kannst du KeePass wieder starten.
 de.ClickNext=
 de.WizardSelectDir=KeePass-Ordner auswählen
 de.SelectDirDesc=In welchem Ordner ist KeePass installiert?
 de.SelectDirLabel3=KeeLiveSync wird im Plugin-Ordner von KeePass installiert.
 de.SelectDirBrowseLabel=Der Ordner deines KeePass ist bereits eingetragen. Verwendest du ein anderes, zum Beispiel eine portable Version, wähle über „Durchsuchen“ den Ordner mit KeePass.exe.
 de.PreparingDesc=Das Setup bereitet die Installation von KeeLiveSync vor.
-de.ApplicationsFound=KeePass verwendet KeeLiveSync gerade. Damit das Plugin ersetzt werden kann, muss KeePass geschlossen werden.
-de.ApplicationsFound2=KeePass verwendet KeeLiveSync gerade. Damit das Plugin ersetzt werden kann, muss KeePass geschlossen werden.
+de.ApplicationsFound=KeePass ist geöffnet. Damit KeeLiveSync installiert werden kann, muss KeePass geschlossen werden.
+de.ApplicationsFound2=KeePass ist geöffnet. Damit KeeLiveSync installiert werden kann, muss KeePass geschlossen werden.
 de.CloseApplications=KeePass &automatisch schließen
 de.DontCloseApplications=KeePass &nicht schließen
 de.InstallingLabel=KeeLiveSync wird installiert …
@@ -81,15 +82,15 @@ de.FinishedLabelNoIcons=KeeLiveSync {#AppVersion} ist jetzt in KeePass installie
 de.FinishedLabel=KeeLiveSync {#AppVersion} ist jetzt in KeePass installiert.
 de.ClickFinish=Klicke auf „Fertigstellen“, um das Setup zu beenden.
 en.WelcomeLabel1=Install KeeLiveSync {#AppVersion}
-en.WelcomeLabel2=Setup installs KeeLiveSync {#AppVersion} as a plugin in KeePass.%n%nIf a running KeePass is using KeeLiveSync, it is closed briefly for this. At the end you can start KeePass again.
+en.WelcomeLabel2=Setup installs KeeLiveSync {#AppVersion} as a plugin in KeePass.%n%nA running KeePass is closed briefly for this. At the end you can start KeePass again.
 en.ClickNext=
 en.WizardSelectDir=Select the KeePass folder
 en.SelectDirDesc=Where is KeePass installed?
 en.SelectDirLabel3=KeeLiveSync is installed into the plugin folder of KeePass.
 en.SelectDirBrowseLabel=The folder of your KeePass is already filled in. If you use a different one, for example a portable version, click Browse and select the folder containing KeePass.exe.
 en.PreparingDesc=Setup is preparing to install KeeLiveSync.
-en.ApplicationsFound=KeePass is using KeeLiveSync. KeePass has to be closed so that the plugin can be replaced.
-en.ApplicationsFound2=KeePass is using KeeLiveSync. KeePass has to be closed so that the plugin can be replaced.
+en.ApplicationsFound=KeePass is open. KeePass has to be closed so that KeeLiveSync can be installed.
+en.ApplicationsFound2=KeePass is open. KeePass has to be closed so that KeeLiveSync can be installed.
 en.CloseApplications=&Close KeePass automatically
 en.DontCloseApplications=&Do not close KeePass
 en.InstallingLabel=Installing KeeLiveSync …
@@ -232,6 +233,12 @@ begin
   TargetLabel.Font.Color := clGrayText;
   WizardForm.DirEdit.OnChange := @UpdateTargetLabel;
   UpdateTargetLabel(nil);
+end;
+
+// Laufendes KeePass aus dem gewählten Ordner auch dann schließen, wenn es KeeLiveSync noch nicht geladen hat
+procedure RegisterExtraCloseApplicationsResources;
+begin
+  RegisterExtraCloseApplicationsResource(False, ExpandConstant('{app}\KeePass.exe'));
 end;
 
 // Update aus dem Plugin: Ordner steht fest (/DIR), die Startseite mit „Installieren“ ist die Bestätigung
