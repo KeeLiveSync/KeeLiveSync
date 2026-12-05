@@ -6,6 +6,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Setup (`KeeLiveSync-Setup.exe`): finds KeePass (installed or portable), closes it if it uses KeeLiveSync,
+  replaces the plugin and offers to start KeePass again. No entry in the Windows list of apps.
+- Updates with one click: KeeLiveSync checks for new versions at startup and once a day (option "Check for
+  new versions automatically", also "Check now"). A new version appears in the status indicator; "Update to
+  version …" downloads the setup and starts it only if the signed checksums match and the version is newer.
+- The status indicator menu also offers "Open from the cloud …" and is shown without an open cloud database.
+
+### Changed
+- The status indicator shows ▾ and a hand cursor, so it is clear that it opens a menu.
+
 ## [0.5.0] – 2026-12-05
 
 ### Added

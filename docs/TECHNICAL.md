@@ -76,7 +76,31 @@ Releases are built by GitHub Actions and published only after `SHA256SUMS.txt` h
 with the KeeLiveSync release key (`SHA256SUMS.txt.sig`, RSA/SHA-256). The public key is in
 [`src/KeeLiveSync/ReleaseKey.cs`](../src/KeeLiveSync/ReleaseKey.cs) (fingerprint `6A35F060C245973F`).
 The update information `version.txt` is signed with the same key, and KeeLiveSync tells KeePass to
-reject it if the signature does not match. KeeLiveSync never downloads code itself.
+reject it if the signature does not match.
+
+### Updates from within KeeLiveSync
+
+KeeLiveSync looks for new versions itself (at startup and once a day, switchable in the options, independent
+of KeePass' update check). The only code it ever downloads is `KeeLiveSync-Setup.exe`, and only like this:
+
+1. The tag of the latest published release is read from the redirect of `/releases/latest` (drafts are never
+   "latest"). `SHA256SUMS.txt` and `SHA256SUMS.txt.sig` of exactly this tag are downloaded.
+2. The signature must be valid for the public key built into the plugin. Otherwise nothing happens.
+3. The signed list must name `KeeLiveSync-<version>.zip` and `KeeLiveSync-Setup-<version>.exe` with the
+   version of the tag, and `KeeLiveSync-Setup.exe` with the same checksum. The version must be newer than the
+   running one, so an older release cannot be installed again.
+4. The setup is downloaded and must have the signed checksum. It is written to
+   `%APPDATA%\KeeLiveSync\update`, kept open read-only until KeePass ends (nobody can change or replace it)
+   and checked again on disk before it is started.
+
+All downloads use HTTPS; redirects are followed only to `github.com` and `*.githubusercontent.com`. A changed
+DNS entry, proxy or hosts file can therefore make the update fail, but not run other code. Every step is
+written to the log.
+
+The setup (Inno Setup, `installer/KeeLiveSync.iss`) replaces `KeeLiveSync.dll` where it is, closes only the
+KeePass processes that have this DLL loaded (Restart Manager) and offers to start KeePass again as the normal
+user. If the `Plugins` folder is writable (portable KeePass), it runs without the Windows administrator prompt.
+It installs no uninstaller and adds no entry to the Windows list of apps.
 
 ## Building
 

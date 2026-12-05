@@ -20,6 +20,11 @@ namespace KeeLiveSync.UI
         private readonly CheckBox _autoSave;
         private readonly CheckBox _debug;
         private readonly Label _debugInfo;
+        private readonly CheckBox _checkUpdates;
+        private readonly Button _checkNow;
+
+        /// <summary>Gewähltes Update; KeeLiveSync startet das Setup erst nach dem Schließen der Optionen</summary>
+        internal UpdateInfo InstallRequested { get; private set; }
 
         internal static void OpenLogFolder()
         {
@@ -38,7 +43,7 @@ namespace KeeLiveSync.UI
             StartPosition = FormStartPosition.CenterParent;
             AutoScaleMode = AutoScaleMode.Dpi;
             AutoScaleDimensions = new SizeF(96F, 96F);
-            ClientSize = new Size(620, 668);
+            ClientSize = new Size(620, 752);
             Font = Theme.UiFont(9.75f);
             BackColor = Color.White;
 
@@ -123,10 +128,30 @@ namespace KeeLiveSync.UI
             };
             _notify.CheckedChanged += (s, e) => Settings.NotifyRemoteChanges = _notify.Checked;
 
-            var hDebug = Section(Text_("Fehlersuche", "Troubleshooting"), 532);
+            var hUpdates = Section(Text_("Updates", "Updates"), 532);
+            _checkUpdates = new CheckBox
+            {
+                AutoSize = true, Location = new Point(24, 560), Checked = Settings.CheckForUpdates,
+                Text = Text_("Automatisch nach neuen Versionen suchen", "Check for new versions automatically")
+            };
+            _checkUpdates.CheckedChanged += (s, e) =>
+            {
+                Settings.CheckForUpdates = _checkUpdates.Checked;
+                Log.Info("Automatische Update-Suche " + (_checkUpdates.Checked ? "eingeschaltet" : "ausgeschaltet"));
+            };
+            var updateInfo = new Label
+            {
+                AutoSize = false, Location = new Point(42, 584), Size = new Size(400, 20), ForeColor = Theme.Muted,
+                Text = Text_("Beim Start und einmal täglich, unabhängig von KeePass.", "At startup and once a day, independent of KeePass.")
+            };
+            _checkNow = new Button { Location = new Point(448, 566), Size = new Size(150, 32), Text = Text_("Jetzt suchen", "Check now") };
+            Theme.Secondary(_checkNow);
+            _checkNow.Click += (s, e) => CheckNow();
+
+            var hDebug = Section(Text_("Fehlersuche", "Troubleshooting"), 616);
             _debug = new CheckBox
             {
-                AutoSize = true, Location = new Point(24, 560), Checked = Log.DebugEnabled,
+                AutoSize = true, Location = new Point(24, 644), Checked = Log.DebugEnabled,
                 Text = Text_("Ausführliches Protokoll (schaltet sich nach 24 Stunden selbst ab)", "Detailed log (switches itself off after 24 hours)")
             };
             _debug.CheckedChanged += (s, e) =>
@@ -135,12 +160,12 @@ namespace KeeLiveSync.UI
                 Log.Info("Ausführliches Protokoll " + (_debug.Checked ? "eingeschaltet" : "ausgeschaltet"));
                 UpdateDebugInfo();
             };
-            _debugInfo = new Label { AutoSize = false, Location = new Point(42, 584), Size = new Size(400, 20), ForeColor = Theme.Muted };
-            var openLog = new Button { Location = new Point(448, 566), Size = new Size(150, 32), Text = Text_("Protokollordner", "Log folder") };
+            _debugInfo = new Label { AutoSize = false, Location = new Point(42, 668), Size = new Size(400, 20), ForeColor = Theme.Muted };
+            var openLog = new Button { Location = new Point(448, 650), Size = new Size(150, 32), Text = Text_("Protokollordner", "Log folder") };
             Theme.Secondary(openLog);
             openLog.Click += (s, e) => OpenLogFolder();
 
-            var footer = new Panel { Location = new Point(0, 614), Size = new Size(620, 54), BackColor = Theme.Surface };
+            var footer = new Panel { Location = new Point(0, 698), Size = new Size(620, 54), BackColor = Theme.Surface };
             var version = new Label
             {
                 AutoSize = true, Location = new Point(22, 18), ForeColor = Theme.Muted,
@@ -155,10 +180,55 @@ namespace KeeLiveSync.UI
             Controls.AddRange(new Control[]
             {
                 logo, title, subtitle, hAccounts, _accounts, addAccount, _signOut, hLinks, _links, _unlink,
-                hNotify, _autoSave, _notify, hDebug, _debug, _debugInfo, openLog, footer
+                hNotify, _autoSave, _notify, hUpdates, _checkUpdates, updateInfo, _checkNow, hDebug, _debug, _debugInfo, openLog, footer
             });
             Fill();
             UpdateDebugInfo();
+        }
+
+        private async void CheckNow()
+        {
+            _checkNow.Enabled = false;
+            UseWaitCursor = true;
+            UpdateInfo info;
+            try
+            {
+                info = await Updater.Check();
+            }
+            catch (UpdateException ex)
+            {
+                if (IsDisposed) return;
+                UseWaitCursor = false;
+                _checkNow.Enabled = true;
+                MessageBox.Show(this, ex.Message, "KeeLiveSync", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Update-Suche fehlgeschlagen", ex);
+                if (IsDisposed) return;
+                UseWaitCursor = false;
+                _checkNow.Enabled = true;
+                MessageBox.Show(this, Text_("Die Suche nach Updates ist fehlgeschlagen: {0}", "The update check failed: {0}", Log.Describe(ex)),
+                    "KeeLiveSync", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            if (IsDisposed) return;
+            UseWaitCursor = false;
+            _checkNow.Enabled = true;
+            if (info == null)
+            {
+                MessageBox.Show(this, Text_("KeeLiveSync {0} ist die neueste Version.", "KeeLiveSync {0} is the latest version.", Updater.Installed.ToString(3)),
+                    "KeeLiveSync", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            if (MessageBox.Show(this, Text_("KeeLiveSync {0} ist verfügbar (installiert: {1}). Jetzt aktualisieren?\n\nDas Setup wird geladen und geprüft. Es beendet KeePass nach Rückfrage, ersetzt das Plugin und bietet an, KeePass wieder zu starten.",
+                        "KeeLiveSync {0} is available (installed: {1}). Update now?\n\nThe setup is downloaded and verified. It closes KeePass after asking, replaces the plugin and offers to start KeePass again.",
+                        info.Version.ToString(3), Updater.Installed.ToString(3)),
+                    "KeeLiveSync", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            InstallRequested = info;
+            DialogResult = DialogResult.OK;
+            Close();
         }
 
         private static string Text_(string de, string en, params object[] args)

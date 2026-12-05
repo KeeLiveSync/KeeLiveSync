@@ -34,6 +34,7 @@ namespace KeeLiveSync
         private const string KeyDebugUntil = "KeeLiveSync.DebugUntil";
         private const string KeyNotify = "KeeLiveSync.NotifyRemoteChanges";
         private const string KeyAutoSave = "KeeLiveSync.AutoSave";
+        private const string KeyCheckForUpdates = "KeeLiveSync.CheckForUpdates";
 
         internal static DateTime DebugUntil
         {
@@ -62,6 +63,13 @@ namespace KeeLiveSync
         {
             get { return KeePass.Program.Config.CustomConfig.GetBool(KeyAutoSave, true); }
             set { KeePass.Program.Config.CustomConfig.SetBool(KeyAutoSave, value); }
+        }
+
+        /// <summary>Beim Start und danach täglich selbst bei GitHub nach einer neuen Version suchen (unabhängig von KeePass)</summary>
+        internal static bool CheckForUpdates
+        {
+            get { return KeePass.Program.Config.CustomConfig.GetBool(KeyCheckForUpdates, true); }
+            set { KeePass.Program.Config.CustomConfig.SetBool(KeyCheckForUpdates, value); }
         }
     }
 

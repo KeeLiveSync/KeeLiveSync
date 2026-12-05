@@ -1,7 +1,8 @@
 ﻿<#
 Signiert ein von der GitHub-Action angelegtes Release (Entwurf) und veröffentlicht es.
 1. Lädt alle Dateien des Releases und prüft sie gegen SHA256SUMS.txt (jede Datei gelistet, Prüfsummen stimmen,
-   KeeLiveSync-<Version>.zip vorhanden, Version = Tag).
+   KeeLiveSync-<Version>.zip und KeeLiveSync-Setup-<Version>.exe vorhanden, Version = Tag,
+   KeeLiveSync-Setup.exe = versioniertes Setup – das Plugin lädt beim Update den festen Namen).
 2. Signiert SHA256SUMS.txt mit dem privaten Release-Schlüssel und prüft die Signatur gegen ReleaseKey.cs.
 3. Lädt SHA256SUMS.txt.sig hoch und veröffentlicht den Entwurf als neuestes Release.
 Aufruf: .\signing\sign-release.ps1 v0.1.1
@@ -43,6 +44,14 @@ try {
     if (-not $listed.ContainsKey("KeeLiveSync.dll")) { throw "KeeLiveSync.dll fehlt" }
     $others = $listed.Keys | Where-Object { $_ -like "KeeLiveSync-*.zip" -and $_ -ne $zip }
     if ($others) { throw "Mehrere versionierte Pakete gelistet: $($others -join ', ')" }
+    $setup = "KeeLiveSync-Setup-$version.exe"
+    if (-not $listed.ContainsKey($setup)) { throw "$setup fehlt" }
+    if (-not $listed.ContainsKey("KeeLiveSync-Setup.exe")) { throw "KeeLiveSync-Setup.exe fehlt" }
+    if ($listed["KeeLiveSync-Setup.exe"] -ne $listed[$setup]) { throw "KeeLiveSync-Setup.exe unterscheidet sich von $setup" }
+    $otherSetups = $listed.Keys | Where-Object { $_ -like "KeeLiveSync-Setup-*.exe" -and $_ -ne $setup }
+    if ($otherSetups) { throw "Mehrere versionierte Setups gelistet: $($otherSetups -join ', ')" }
+    $setupVersion = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $tmp $setup)).FileVersion
+    if (-not ($setupVersion -eq $version -or $setupVersion -eq "$version.0")) { throw "$setup hat Version $setupVersion, Tag ist $version" }
     $dllVersion = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $tmp "KeeLiveSync.dll")).FileVersion
     if (-not ($dllVersion -eq $version -or $dllVersion -eq "$version.0")) { throw "KeeLiveSync.dll hat Version $dllVersion, Tag ist $version" }
 

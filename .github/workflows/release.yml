@@ -1,7 +1,7 @@
 # Baut das Plugin und legt ein GitHub-Release als Entwurf an.
 # Auslöser: Tag "v1.2.3" (muss zur Version im csproj und in version.txt passen) oder manuell (nur Build, kein Release).
 # Veröffentlicht wird erst nach der Offline-Signatur mit signing/sign-release.ps1.
-# Fremde Actions sind auf Commit-SHAs festgelegt (Kommentar = Tag zum Zeitpunkt des Festlegens).
+# Fremde Actions sind auf Commit-SHAs festgelegt (Kommentar = Tag zum Zeitpunkt des Festlegens), Inno Setup auf eine Version.
 name: Release
 
 on:
@@ -76,11 +76,23 @@ jobs:
           # Einzelne DLL für die direkte Installation in den Plugins-Ordner
           Copy-Item "$pkg/KeeLiveSync.dll" "$out/KeeLiveSync.dll"
 
+      - name: Setup bauen (Inno Setup)
+        shell: pwsh
+        run: |
+          choco install innosetup --version 6.7.1 -y --no-progress
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $iscc = Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\ISCC.exe"
+          & $iscc "/DAppVersion=$env:VERSION" "/DSourceDir=..\release\KeeLiveSync" installer\KeeLiveSync.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if (-not (Test-Path "release/KeeLiveSync-Setup-$env:VERSION.exe")) { throw "Setup nicht gebaut" }
+          # Fester Name für das Update aus dem Plugin (.../releases/download/<Tag>/KeeLiveSync-Setup.exe)
+          Copy-Item "release/KeeLiveSync-Setup-$env:VERSION.exe" "release/KeeLiveSync-Setup.exe"
+
       - name: Prüfsummen
         shell: pwsh
         run: |
           $out = "release"
-          Get-ChildItem $out -File | Where-Object { $_.Extension -in ".zip", ".dll" } | ForEach-Object {
+          Get-ChildItem $out -File | Where-Object { $_.Extension -in ".zip", ".dll", ".exe" } | ForEach-Object {
             "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name
           } | Out-File "$out/SHA256SUMS.txt" -Encoding ascii
           Get-Content "$out/SHA256SUMS.txt"
@@ -104,6 +116,7 @@ jobs:
           path: |
             release/*.zip
             release/*.dll
+            release/*.exe
             release/SHA256SUMS.txt
 
       # Nur als Entwurf: veröffentlicht wird nach der Signatur mit signing/sign-release.ps1 (Schlüssel nur offline)
@@ -117,4 +130,6 @@ jobs:
           files: |
             release/KeeLiveSync.dll
             release/KeeLiveSync-${{ env.VERSION }}.zip
+            release/KeeLiveSync-Setup-${{ env.VERSION }}.exe
+            release/KeeLiveSync-Setup.exe
             release/SHA256SUMS.txt

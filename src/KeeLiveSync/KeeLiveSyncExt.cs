@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Linq;
@@ -49,6 +50,14 @@ namespace KeeLiveSync
             _badge.History = RecentChanges;
             _badge.OptionsRequested += ShowOptions;
             _badge.SignInRequested += ReSignIn;
+            _badge.OpenRequested += ShowOpen;
+            _badge.UpdateRequested += () => InstallUpdate(Updater.Available);
+            Updater.AvailableChanged += _badge.Update;
+            _updated = Updater.FinishPrevious();
+            // Erste Update-Suche kurz nach dem Start (KeePass ist dann geöffnet), danach täglich
+            _updateTimer = new Timer { Interval = 20000 };
+            _updateTimer.Tick += (s, e) => OnUpdateTimer();
+            _updateTimer.Start();
             _engine.SignInNeeded += OnSignInNeeded;
             Accounts.AccountReplaced += OnAccountReplaced;
             // im Infobereich/minimiert keine Einblendungen; beim Zurückholen gesammelt anzeigen
@@ -91,8 +100,78 @@ namespace KeeLiveSync
 
         private void ShowOptions()
         {
-            using (var f = new OptionsForm(_engine)) f.ShowDialog(_host.MainWindow);
+            UpdateInfo install;
+            using (var f = new OptionsForm(_engine))
+            {
+                f.ShowDialog(_host.MainWindow);
+                install = f.InstallRequested;
+            }
             _badge.Update();
+            // Erst nach dem Schließen der Optionen: das Setup beendet KeePass, ein offener Dialog würde das verhindern
+            if (install != null) InstallUpdate(install);
+        }
+
+        private Timer _updateTimer;
+        private Version _updated;
+        private bool _updating;
+
+        private async void OnUpdateTimer()
+        {
+            if (WindowHidden) return;
+            _updateTimer.Interval = (int)TimeSpan.FromHours(24).TotalMilliseconds;
+            if (_updated != null)
+            {
+                var t = Toast.Show(_host.MainWindow, Text.T("KeeLiveSync wurde aktualisiert", "KeeLiveSync was updated"),
+                    Text.T("Jetzt läuft Version {0}.", "Version {0} is now running.", _updated.ToString(3)),
+                    Text.T("Neuerungen", "What's new"), Theme.Ok, 15000);
+                string page = Updater.RepoUrl + "/releases/tag/v" + _updated.ToString(3);
+                if (t != null) t.ActionClicked += () => Process.Start(new ProcessStartInfo(page) { UseShellExecute = true });
+                _updated = null;
+            }
+            if (!Settings.CheckForUpdates) return;
+            try
+            {
+                await Updater.Check();
+            }
+            catch (UpdateException ex)
+            {
+                // automatische Suche: nur ins Protokoll (Text steht dort schon), keine Meldung
+                Log.Debug("Automatische Update-Suche: " + ex.Message);
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Automatische Update-Suche fehlgeschlagen", ex);
+            }
+        }
+
+        /// <summary>Setup laden, prüfen und starten; Fehler als Meldung</summary>
+        private async void InstallUpdate(UpdateInfo info)
+        {
+            if (info == null || _updating) return;
+            _updating = true;
+            var main = _host.MainWindow;
+            main.UseWaitCursor = true;
+            try
+            {
+                await Updater.Install(info, main);
+            }
+            catch (UpdateException ex)
+            {
+                main.UseWaitCursor = false;
+                MessageBox.Show(main, ex.Message, "KeeLiveSync", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Update fehlgeschlagen", ex);
+                main.UseWaitCursor = false;
+                MessageBox.Show(main, Text.T("Das Update ist fehlgeschlagen: {0}", "The update failed: {0}", Log.Describe(ex)),
+                    "KeeLiveSync", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+            finally
+            {
+                main.UseWaitCursor = false;
+                _updating = false;
+            }
         }
 
         /// <summary>Übernommene Änderungen dieser KeePass-Sitzung (nur im Speicher – Eintragstitel nicht auf die Platte)</summary>
@@ -341,6 +420,7 @@ namespace KeeLiveSync
 
         public override void Terminate()
         {
+            if (_updateTimer != null) _updateTimer.Dispose();
             if (_engine != null) _engine.Shutdown();
             Log.Info("KeeLiveSync beendet");
         }

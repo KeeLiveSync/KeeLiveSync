@@ -49,14 +49,21 @@ PC and a phone app such as KeePassium.
 
 ## Installation
 
-1. Download `KeeLiveSync.dll` from the [latest release](https://github.com/KeeLiveSync/KeeLiveSync/releases/latest).
-2. Copy it into the `Plugins` folder of KeePass (e.g. `C:\Program Files\KeePass Password Safe 2\Plugins`).
-3. Restart KeePass.
+Run `KeeLiveSync-Setup.exe` from the [latest release](https://github.com/KeeLiveSync/KeeLiveSync/releases/latest).
+It finds KeePass (installed or portable), closes it if it is running and offers to start it again. The setup
+adds no entry to the Windows list of apps; to remove KeeLiveSync, delete `KeeLiveSync.dll` from the `Plugins`
+folder of KeePass.
+
+Without the setup: copy `KeeLiveSync.dll` from the release into the `Plugins` folder of KeePass
+(e.g. `C:\Program Files\KeePass Password Safe 2\Plugins`) and restart KeePass.
+
+**Updates:** KeeLiveSync checks for new versions at startup and once a day (can be switched off in the
+options). A new version appears in the status indicator at the bottom right; **Update to version …** downloads
+the setup, checks its signature and starts it. KeePass' own update check keeps reporting new versions as well.
 
 Requirements: KeePass 2.x on Windows (tested with 2.61.1 and 2.62), .NET Framework 4.8 and a Microsoft account
 with OneDrive – personal or Microsoft 365 work account (an administrator may have to approve the app
-once). KeePass checks for new versions of KeeLiveSync together with its own update check. Releases are
-signed, see [Verifying a download](docs/TECHNICAL.md#verifying-a-download).
+once). Releases are signed, see [Verifying a download](docs/TECHNICAL.md#verifying-a-download).
 
 ## Usage
 
@@ -66,7 +73,8 @@ signed, see [Verifying a download](docs/TECHNICAL.md#verifying-a-download).
 4. Enter the master key as usual.
 
 After that, open it again via KeePass' recent files list. Options are under
-**Tools → KeeLiveSync → Options** or by clicking the status indicator.
+**Tools → KeeLiveSync → Options** or in the menu of the status indicator at the bottom right (▾), which also
+offers **Open from the cloud …**.
 
 **Phone apps** write directly to OneDrive. If an app asks what to do because the file has changed,
 choose **Merge** where offered. If it overwrites anyway, KeeLiveSync restores the lost changes the next

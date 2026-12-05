@@ -1,0 +1,181 @@
+; KeeLiveSync – Setup für das KeePass-Plugin (Inno Setup 6)
+; Baut die Release-Action: iscc /DAppVersion=1.2.3 /DSourceDir=..\release\KeeLiveSync installer\KeeLiveSync.iss
+; Kopiert KeeLiveSync.dll in den Plugins-Ordner von KeePass (installiert oder portabel); eine vorhandene
+; KeeLiveSync.dll unter Plugins\ wird an ihrem Ort ersetzt. Läuft KeePass mit dieser DLL, bietet das Setup an, es
+; zu schließen (Restart Manager: nur Prozesse, die genau diese Datei geladen haben, keine anderen KeePass-Instanzen),
+; und am Ende, KeePass wieder zu starten.
+; Kein Deinstallationsprogramm, kein Eintrag unter "Apps"/"Programme und Features": entfernt wird das Plugin
+; wie jedes KeePass-Plugin durch Löschen der DLL.
+; Aufruf aus dem Plugin (Update): /SP- /KLSUPDATE /LANG=de|en /DIR="<KeePass-Ordner>" /CURRENTUSER|/ALLUSERS
+;   /KLSUPDATE überspringt die Ordnerwahl; /CURRENTUSER ohne Windows-Abfrage (beschreibbarer Ordner).
+
+#ifndef AppVersion
+  #define AppVersion "0.0.0"
+#endif
+#ifndef SourceDir
+  #define SourceDir "..\release\KeeLiveSync"
+#endif
+
+[Setup]
+AppId={{3B7C9E52-8F1D-4A6B-9C2E-5D4F7A1B0E63}
+AppName=KeeLiveSync
+AppVersion={#AppVersion}
+AppVerName=KeeLiveSync {#AppVersion}
+AppPublisher=KeeLiveSync
+AppPublisherURL=https://github.com/KeeLiveSync/KeeLiveSync
+AppSupportURL=https://github.com/KeeLiveSync/KeeLiveSync/issues
+AppUpdatesURL=https://github.com/KeeLiveSync/KeeLiveSync/releases
+; {app} ist der KeePass-Ordner (installiert oder portabel); die DLL landet in {code:PluginDir}
+DefaultDirName={code:DefaultKeePassDir}
+AppendDefaultDirName=no
+DirExistsWarning=no
+DisableProgramGroupPage=yes
+Uninstallable=no
+CreateUninstallRegKey=no
+; Programme-Ordner braucht Administratorrechte; das Plugin gibt /CURRENTUSER mit, wenn der Ordner beschreibbar ist
+PrivilegesRequired=admin
+PrivilegesRequiredOverridesAllowed=commandline
+; Seite „Anwendungen automatisch schließen“, wenn KeePass die DLL geladen hat
+CloseApplications=yes
+CloseApplicationsFilter=*.dll
+; KeePass meldet sich nicht beim Restart Manager an; den Neustart übernimmt [Run]
+RestartApplications=no
+OutputDir=..\release
+OutputBaseFilename=KeeLiveSync-Setup-{#AppVersion}
+Compression=lzma2
+SolidCompression=yes
+WizardStyle=modern
+VersionInfoVersion={#AppVersion}
+VersionInfoProductName=KeeLiveSync
+
+[Languages]
+Name: "de"; MessagesFile: "compiler:Languages\German.isl"
+Name: "en"; MessagesFile: "compiler:Default.isl"
+
+[CustomMessages]
+de.SelectKeePassDir=Wähle den Ordner, in dem KeePass Password Safe 2 liegt (dort ist KeePass.exe). Bei der portablen Version ist das der Ordner, in den du KeePass entpackt hast.
+en.SelectKeePassDir=Select the folder where KeePass Password Safe 2 is located (the folder containing KeePass.exe). For the portable version, this is the folder you extracted KeePass to.
+de.NoKeePassExe=In diesem Ordner gibt es keine KeePass.exe. Bitte wähle den KeePass-Ordner.
+en.NoKeePassExe=There is no KeePass.exe in this folder. Please select the KeePass folder.
+de.StartKeePass=KeePass starten
+en.StartKeePass=Start KeePass
+
+[Files]
+Source: "{#SourceDir}\KeeLiveSync.dll"; DestDir: "{code:PluginDir}"; Flags: ignoreversion
+
+[Run]
+Filename: "{app}\KeePass.exe"; Description: "{cm:StartKeePass}"; Flags: postinstall nowait runasoriginaluser
+
+[Code]
+var
+  FoundPluginDir: String;
+
+function IsUpdate: Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  for I := 1 to ParamCount do
+    if CompareText(ParamStr(I), '/KLSUPDATE') = 0 then Result := True;
+end;
+
+// Ordner der ersten laufenden KeePass.exe (WMI), sonst leer
+function RunningKeePassDir: String;
+var
+  Locator, Service, Processes, Process: Variant;
+  I: Integer;
+begin
+  Result := '';
+  try
+    Locator := CreateOleObject('WbemScripting.SWbemLocator');
+    Service := Locator.ConnectServer('.', 'root\CIMV2');
+    Processes := Service.ExecQuery('SELECT ExecutablePath FROM Win32_Process WHERE Name = ''KeePass.exe''');
+    for I := 0 to Processes.Count - 1 do
+    begin
+      Process := Processes.ItemIndex(I);
+      if (Result = '') and not VarIsNull(Process.ExecutablePath) then Result := ExtractFileDir(Process.ExecutablePath);
+    end;
+  except
+  end;
+end;
+
+// Vorschlag: laufendes KeePass (auch portabel), sonst die Installation von KeePass, sonst der Standardpfad
+function DefaultKeePassDir(Param: String): String;
+var
+  Dir: String;
+begin
+  Result := RunningKeePassDir;
+  if (Result <> '') and FileExists(AddBackslash(Result) + 'KeePass.exe') then Exit;
+  Result := '';
+  if RegQueryStringValue(HKLM, 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\KeePassPasswordSafe2_is1', 'InstallLocation', Dir) or
+     RegQueryStringValue(HKLM, 'SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\KeePassPasswordSafe2_is1', 'InstallLocation', Dir) or
+     RegQueryStringValue(HKCU, 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\KeePassPasswordSafe2_is1', 'InstallLocation', Dir) then
+    Result := RemoveBackslashUnlessRoot(Dir);
+  if (Result = '') or not FileExists(AddBackslash(Result) + 'KeePass.exe') then
+  begin
+    if FileExists(ExpandConstant('{commonpf32}\KeePass Password Safe 2\KeePass.exe')) then
+      Result := ExpandConstant('{commonpf32}\KeePass Password Safe 2')
+    else if FileExists(ExpandConstant('{commonpf}\KeePass Password Safe 2\KeePass.exe')) then
+      Result := ExpandConstant('{commonpf}\KeePass Password Safe 2')
+    else
+      Result := ExpandConstant('{commonpf32}\KeePass Password Safe 2');
+  end;
+end;
+
+// Vorhandene KeeLiveSync.dll in Dir oder bis zu zwei Ebenen darunter; Ordner oder leer
+function FindPlugin(Dir: String; Depth: Integer): String;
+var
+  F: TFindRec;
+begin
+  Result := '';
+  if FileExists(AddBackslash(Dir) + 'KeeLiveSync.dll') then
+  begin
+    Result := RemoveBackslash(Dir);
+    Exit;
+  end;
+  if Depth <= 0 then Exit;
+  if FindFirst(AddBackslash(Dir) + '*', F) then
+  try
+    repeat
+      if (F.Attributes and FILE_ATTRIBUTE_DIRECTORY <> 0) and (F.Name <> '.') and (F.Name <> '..') then
+        Result := FindPlugin(AddBackslash(Dir) + F.Name, Depth - 1);
+    until (Result <> '') or not FindNext(F);
+  finally
+    FindClose(F);
+  end;
+end;
+
+// Zielordner der DLL: dort, wo KeeLiveSync schon liegt, sonst direkt in Plugins
+function PluginDir(Param: String): String;
+begin
+  if FoundPluginDir = '' then
+  begin
+    FoundPluginDir := FindPlugin(ExpandConstant('{app}\Plugins'), 2);
+    if FoundPluginDir = '' then FoundPluginDir := ExpandConstant('{app}\Plugins');
+    Log('Plugin-Ordner: ' + FoundPluginDir);
+  end;
+  Result := FoundPluginDir;
+end;
+
+procedure InitializeWizard;
+begin
+  WizardForm.SelectDirLabel.Caption := CustomMessage('SelectKeePassDir');
+end;
+
+// Update aus dem Plugin: Ordner steht fest (/DIR). Die Seite „Bereit zur Installation“ zeigt Inno trotzdem,
+// weil sonst keine Seite vor dem Installieren käme; sie dient als Bestätigung mit dem Zielordner.
+function ShouldSkipPage(PageID: Integer): Boolean;
+begin
+  Result := IsUpdate and (PageID = wpSelectDir) and FileExists(AddBackslash(WizardDirValue) + 'KeePass.exe');
+end;
+
+// Nur in einen Ordner mit KeePass.exe installieren
+function NextButtonClick(CurPageID: Integer): Boolean;
+begin
+  Result := True;
+  if (CurPageID = wpSelectDir) and not FileExists(AddBackslash(WizardDirValue) + 'KeePass.exe') then
+  begin
+    MsgBox(CustomMessage('NoKeePassExe'), mbError, MB_OK);
+    Result := False;
+  end;
+end;
