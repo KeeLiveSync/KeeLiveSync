@@ -60,17 +60,30 @@ namespace KeeLiveSync.UI
             Theme.Secondary(addAccount);
             addAccount.Click += async (s, e) =>
             {
+                string address;
+                using (var pick = new AccountPickForm(Accounts.KnownAddresses(), null))
+                {
+                    if (pick.ShowDialog(this) != DialogResult.OK) return;
+                    address = pick.Address;
+                }
                 addAccount.Enabled = false;
                 try
                 {
-                    using (var cts = new CancellationTokenSource(TimeSpan.FromMinutes(5))) await Accounts.SignIn(cts.Token);
-                    Activate();
+                    using (var cts = new CancellationTokenSource(TimeSpan.FromMinutes(5))) await Accounts.SignIn(cts.Token, address);
+                    if (!IsDisposed) Activate();
+                }
+                catch (OperationCanceledException)
+                {
+                    // Anmeldung im Browser nicht abgeschlossen (z. B. Tab geschlossen) – kein Fehler, kein Fenster
+                    Log.Info("Anmeldung nicht abgeschlossen (nach 5 Minuten beendet)");
                 }
                 catch (Exception ex)
                 {
                     Log.Error("Anmeldung fehlgeschlagen", ex);
-                    MessageBox.Show(this, ex.Message, "KeeLiveSync", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    Accounts.FinishBrowser(false, ex.Message);
+                    if (!IsDisposed) MessageBox.Show(this, ex.Message, "KeeLiveSync", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 }
+                if (IsDisposed) return;
                 addAccount.Enabled = true;
                 Fill();
             };

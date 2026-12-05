@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
@@ -101,6 +102,9 @@ namespace KeeLiveSync
                 var req = new HttpRequestMessage(method, url.StartsWith("http", StringComparison.Ordinal) ? url : Base + url);
                 req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
                 if (ifMatch != null) req.Headers.TryAddWithoutValidation("If-Match", ifMatch);
+                // „Jeder“-Links: ohne diesen Header antwortet Graph Konten, die den Link noch nie geöffnet haben, mit 403.
+                // „IfNecessary“ gewährt nur vorübergehenden Zugriff und trägt das Konto nicht dauerhaft in die Freigabe ein.
+                if (url.IndexOf("/shares/", StringComparison.Ordinal) >= 0) req.Headers.TryAddWithoutValidation("Prefer", "redeemSharingLinkIfNecessary");
                 if (content != null) req.Content = await Clone(content).ConfigureAwait(false);
                 var started = DateTime.UtcNow;
                 using (var resp = await Http.SendAsync(req).ConfigureAwait(false))
@@ -163,15 +167,25 @@ namespace KeeLiveSync
                 }
             };
             var me = await get("/me?$select=id,displayName,userPrincipalName,mail").ConfigureAwait(false);
-            var drive = await get("/me/drive?$select=id,driveType").ConfigureAwait(false);
-            return new Account
+            var account = new Account
             {
                 Id = me.Str("id"),
                 Name = me.Str("displayName"),
                 Email = me.Str("mail") ?? me.Str("userPrincipalName"),
-                DriveId = drive.Str("id"),
-                DriveType = drive.Str("driveType")
+                Upn = me.Str("userPrincipalName")
             };
+            try
+            {
+                var drive = await get("/me/drive?$select=id,driveType").ConfigureAwait(false);
+                account.DriveId = drive.Str("id");
+                account.DriveType = drive.Str("driveType");
+            }
+            catch (GraphException ex) when (ex.Status == HttpStatusCode.Forbidden || ex.Status == HttpStatusCode.NotFound)
+            {
+                // Konto ohne eigenes OneDrive (keine Lizenz, nicht angelegt, Admin-Konto): Freigabelinks funktionieren trotzdem
+                Log.Warn("Konto ohne eigenes OneDrive: " + account.Email + " (" + (int)ex.Status + ")");
+            }
+            return account;
         }
 
         internal static async Task<List<DriveItem>> Children(string accountId, string driveId, string itemId)
@@ -198,10 +212,56 @@ namespace KeeLiveSync
         /// <summary>Freigabelink → Datei (https://learn.microsoft.com/graph/api/shares-get)</summary>
         internal static async Task<DriveItem> ResolveLink(string accountId, string link)
         {
-            string encoded = "u!" + Convert.ToBase64String(Encoding.UTF8.GetBytes(link.Trim())).TrimEnd('=').Replace('/', '_').Replace('+', '-');
-            var r = await Send(accountId, HttpMethod.Get, "/shares/" + encoded + "/driveItem?$select=" + ItemSelect).ConfigureAwait(false);
-            if (!r.Ok) throw Fail(r, "Freigabelink auflösen");
-            return DriveItem.From(r.Data);
+            // Lange Links (z. B. die vom Browser umgeleitete Form …/_layouts/15/onedrive.aspx?id=…&share=…) sprengen als
+            // Freigabekennung die 260-Zeichen-Grenze je Adressteil („400 Bad Request – Invalid URL“): kürzere Formen zuerst
+            Exception last = null;
+            foreach (var candidate in LinkCandidates(link.Trim()))
+            {
+                string encoded = "u!" + Convert.ToBase64String(Encoding.UTF8.GetBytes(candidate)).TrimEnd('=').Replace('/', '_').Replace('+', '-');
+                if (encoded.Length > 255)
+                {
+                    Log.Info("Freigabelink zu lang für die Freigabekennung (" + encoded.Length + " Zeichen), nächste Form");
+                    continue;
+                }
+                var r = await Send(accountId, HttpMethod.Get, "/shares/" + encoded + "/driveItem?$select=" + ItemSelect).ConfigureAwait(false);
+                if (r.Ok) return DriveItem.From(r.Data);
+                last = Fail(r, "Freigabelink auflösen");
+                Log.Info("Freigabelink-Form nicht auflösbar (" + (int)r.Status + "): " + candidate);
+            }
+            var acc = Accounts.Find(accountId);
+            var ge = last as GraphException;
+            if (ge != null && acc != null && acc.DriveType == "personal" && link.IndexOf(".sharepoint.com", StringComparison.OrdinalIgnoreCase) >= 0)
+                throw new InvalidOperationException(Text.T("Dieser Link gehört zu einem OneDrive einer Organisation (Microsoft 365). Mit dem privaten Konto „{0}“ lässt er sich nicht öffnen – bitte mit einem Konto dieser Organisation anmelden.",
+                    "This link belongs to an organization's OneDrive (Microsoft 365). It can't be opened with the personal account \"{0}\" – please sign in with an account of that organization.", acc.Email));
+            throw last ?? new InvalidOperationException(Text.T("Der Link ist zu lang. Bitte in OneDrive über „Teilen“ → „Link kopieren“ einen Freigabelink erzeugen.",
+                "The link is too long. Please create a sharing link in OneDrive via \"Share\" → \"Copy link\"."));
+        }
+
+        /// <summary>
+        /// Mögliche Schreibweisen eines Freigabelinks, kürzeste zuerst: aus der umgeleiteten SharePoint-Form
+        /// https://host/:f:/r/personal/user/_layouts/15/onedrive.aspx?id=…&amp;share=TOKEN die kurze Form
+        /// https://host/:f:/g/personal/user/TOKEN, ohne Zusatzparameter, zuletzt der Link wie eingegeben
+        /// </summary>
+        internal static List<string> LinkCandidates(string link)
+        {
+            var list = new List<string>();
+            Uri uri;
+            if (Uri.TryCreate(link, UriKind.Absolute, out uri))
+            {
+                var query = System.Web.HttpUtility.ParseQueryString(uri.Query);
+                var m = System.Text.RegularExpressions.Regex.Match(uri.AbsolutePath, @"^/:(\w):/\w/(personal|sites|teams)/([^/]+)/");
+                string share = query["share"];
+                if (m.Success && !string.IsNullOrEmpty(share))
+                    list.Add(uri.Scheme + "://" + uri.Host + "/:" + m.Groups[1].Value + ":/g/" + m.Groups[2].Value + "/" + m.Groups[3].Value + "/" + share);
+                if (!string.IsNullOrEmpty(uri.Query) && string.IsNullOrEmpty(share))
+                {
+                    // Zusatzparameter wie csf=1&web=1 weglassen, Freigabeschlüssel e=… behalten
+                    string e = query["e"];
+                    list.Add(uri.GetLeftPart(UriPartial.Path) + (string.IsNullOrEmpty(e) ? "" : "?e=" + e));
+                }
+            }
+            list.Add(link);
+            return list.Distinct().ToList();
         }
 
         internal static async Task<byte[]> Download(string accountId, string driveId, string itemId)

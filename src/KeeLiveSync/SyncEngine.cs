@@ -489,6 +489,12 @@ namespace KeeLiveSync
                 s.CheckPending = true;
                 return;
             }
+            if (s.Deferred != null)
+            {
+                // nach dem Schließen des Dialogs wird ohnehin frisch geprüft – bis dahin nichts erneut herunterladen
+                Log.Debug("Prüfung übersprungen, Zusammenführen wartet auf geschlossenen Dialog (" + reason + "): " + s.Link.Name);
+                return;
+            }
             s.Busy = true;
             try
             {
@@ -565,15 +571,14 @@ namespace KeeLiveSync
                         Log.Debug("Aufgeschobenes Zusammenführen wartet weiter (" + GlobalWindowManager.WindowCount + " Dialog(e) offen): " + s.Link.Name);
                         continue;
                     }
-                    var d = s.Deferred;
                     s.Deferred = null;
-                    Log.Debug("Hole aufgeschobenes Zusammenführen nach: " + s.Link.Name);
-                    ApplyRemote(s, d.Item1, d.Item2);
+                    Log.Debug("Dialog geschlossen, prüfe neu: " + s.Link.Name);
+                    // frisch prüfen statt die beim Aufschieben geladene, inzwischen evtl. veraltete Fassung einzuführen
+                    Check(s, "nach Dialog");
                 }
             }));
         }
 
-        /// <summary>Heruntergeladene Cloud-Fassung in die offene Datenbank einführen (UI-Thread)</summary>
         /// <summary>Aktuelle Cloud-Fassung plus übersprungene Versionen dazwischen (älteste zuerst, aktuelle zuletzt)</summary>
         private async Task<List<byte[]>> DownloadWithSkipped(Session s, DriveItem item)
         {
@@ -640,6 +645,7 @@ namespace KeeLiveSync
             return db;
         }
 
+        /// <summary>Heruntergeladene Cloud-Fassung in die offene Datenbank einführen (UI-Thread)</summary>
         private void ApplyRemote(Session s, List<byte[]> versions, DriveItem item)
         {
             if (_main.InvokeRequired)

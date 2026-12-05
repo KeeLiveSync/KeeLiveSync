@@ -6,6 +6,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.2] – 2026-12-05
+
+### Added
+- "Add account" first offers the Microsoft accounts already used on this PC (or a typed address); Microsoft
+  then suggests exactly this account.
+- Organizations where users may not consent to apps themselves: an administrator can grant approval for the
+  whole organization as a separate step, after which the user's sign-in continues.
+- Shared folder links list their databases directly in the "Shared link" tab, with a refresh button (and F5).
+  An empty shared folder says who should put a database there.
+- Clear notice when a personal account pastes a link from an organization's OneDrive (Microsoft 365).
+
+### Changed
+- The browser tab used for signing in shows the result (done or the reason it failed) instead of
+  "connection refused".
+- Errors in the "Shared link" tab are shown in full below the link; each tab keeps its own status line.
+
+### Fixed
+- "Anyone" links from a personal OneDrive were rejected ("no access") for accounts that had never opened
+  the link in a browser.
+- Long links copied from the browser's address bar (SharePoint redirect form) failed with "Invalid URL".
+- Accounts without their own OneDrive (no licence, administrators) can sign in and open shared links.
+- Signing in with a different account than the one requested no longer saves it (work and school accounts);
+  other addresses of the same personal Microsoft account (e.g. outlook.de and outlook.com) are accepted.
+- Closing the sign-in tab without signing in no longer shows an error.
+- While a dialog delays merging, further push notifications no longer download the database again; after
+  the dialog closes, the current cloud version is fetched instead of the one downloaded earlier.
+
 ## [0.4.1] – 2026-11-04
 
 ### Added
@@ -114,6 +141,7 @@ First public version.
 - German and English UI.
 
 [Unreleased]: https://github.com/KeeLiveSync/KeeLiveSync/compare/v0.4.1...HEAD
+[0.4.2]: https://github.com/KeeLiveSync/KeeLiveSync/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/KeeLiveSync/KeeLiveSync/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/KeeLiveSync/KeeLiveSync/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/KeeLiveSync/KeeLiveSync/compare/v0.2.1...v0.3.0

@@ -21,6 +21,13 @@ namespace KeeLiveSync
         public string Email { get; set; }
         public string DriveId { get; set; }
         public string DriveType { get; set; }
+        public string Upn { get; set; }
+
+        /// <summary>true, wenn die Adresse zu diesem Konto gehört (Mail-Adresse oder Anmeldename)</summary>
+        public bool Matches(string address)
+        {
+            return string.Equals(address, Email, StringComparison.OrdinalIgnoreCase) || string.Equals(address, Upn, StringComparison.OrdinalIgnoreCase);
+        }
 
         public string Initials
         {
@@ -35,6 +42,21 @@ namespace KeeLiveSync
         }
     }
 
+    /// <summary>Im Browser wurde ein anderes Konto angemeldet als das angegebene</summary>
+    internal sealed class WrongAccountException : Exception
+    {
+        internal WrongAccountException(string email, bool hasDrive) : base(email)
+        {
+            Email = email;
+            HasDrive = hasDrive;
+        }
+
+        internal string Email { get; private set; }
+
+        /// <summary>false: Konto ohne eigenes OneDrive – meist ein Administrator, der sich zur Zustimmung angemeldet hat</summary>
+        internal bool HasDrive { get; private set; }
+    }
+
     /// <summary>
     /// Anmeldung bei Microsoft (Authorization Code + PKCE über http://localhost, öffentlicher Client ohne Geheimnis)
     /// und Ablage der Konten. Refresh-Tokens liegen DPAPI-verschlüsselt (nur dieser Windows-Benutzer) in accounts\*.bin.
@@ -42,6 +64,17 @@ namespace KeeLiveSync
     internal static class Accounts
     {
         internal const string ClientId = "d78cc91b-9433-45d9-b126-99ce4fa944ba";
+
+        /// <summary>
+        /// Microsoft-Seite zur Administratorzustimmung für die ganze Organisation öffnen (Microsoft 365). Nötig, wenn Benutzer
+        /// Apps nicht selbst zustimmen dürfen; ein Administrator meldet sich dort an und bestätigt für alle.
+        /// </summary>
+        internal static void OpenAdminConsent()
+        {
+            string url = "https://login.microsoftonline.com/organizations/adminconsent?client_id=" + ClientId;
+            Log.Info("Seite zur Administratorzustimmung geöffnet");
+            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+        }
         private const string Authority = "https://login.microsoftonline.com/common/oauth2/v2.0/";
         private const string Scopes = "Files.ReadWrite.All offline_access User.Read";
 
@@ -132,49 +165,33 @@ namespace KeeLiveSync
         }
 
         /// <summary>Öffnet den Browser zur Anmeldung und wartet auf die Rückmeldung (abbrechbar)</summary>
-        internal static async Task<Account> SignIn(CancellationToken cancel)
+        /// <param name="loginHint">bekanntes Konto (erneute Anmeldung): Microsoft schlägt es direkt vor. Meldet sich ein anderes
+        /// Konto an, wird es nicht gespeichert (<see cref="WrongAccountException"/>)</param>
+        /// <param name="forceLogin">Microsoft fragt das Kennwort neu ab, statt eine bestehende Browser-Anmeldung zu nehmen</param>
+        /// <param name="silent">ohne jede Eingabe (prompt=none): Microsoft meldet das Konto aus der Browser-Sitzung an oder
+        /// antwortet sofort mit einem Fehler (z. B. consent_required, wenn die Freigabe für die Organisation fehlt)</param>
+        internal static async Task<Account> SignIn(CancellationToken cancel, string loginHint = null, bool forceLogin = false, bool silent = false)
         {
             byte[] buf = new byte[32];
             using (var rng = RandomNumberGenerator.Create()) rng.GetBytes(buf);
             string verifier = Base64Url(buf);
             string challenge;
             using (var sha = SHA256.Create()) challenge = Base64Url(sha.ComputeHash(Encoding.ASCII.GetBytes(verifier)));
-            using (var rng = RandomNumberGenerator.Create()) rng.GetBytes(buf);
-            string state = Base64Url(buf);
+            string state = NewState();
 
-            var probe = new TcpListener(IPAddress.Loopback, 0);
-            probe.Start();
-            int port = ((IPEndPoint)probe.LocalEndpoint).Port;
-            probe.Stop();
-            string redirect = "http://localhost:" + port + "/";
-
-            var listener = new HttpListener();
-            listener.Prefixes.Add(redirect);
-            listener.Start();
-            Log.Info("Anmeldung gestartet (Port " + port + ")");
+            string redirect;
+            var listener = StartListener(out redirect);
+            Log.Info("Anmeldung gestartet" + (string.IsNullOrEmpty(loginHint) ? "" : " (" + loginHint + ")"));
             try
             {
                 string url = Authority + "authorize?client_id=" + ClientId
-                             + "&response_type=code&response_mode=query&prompt=select_account"
+                             + "&response_type=code&response_mode=query"
+                             + (string.IsNullOrEmpty(loginHint) ? "&prompt=select_account" : "&login_hint=" + Uri.EscapeDataString(loginHint))
+                             + (forceLogin ? "&prompt=login" : silent ? "&prompt=none" : "")
                              + "&redirect_uri=" + Uri.EscapeDataString(redirect)
                              + "&scope=" + Uri.EscapeDataString(Scopes)
                              + "&code_challenge=" + challenge + "&code_challenge_method=S256&state=" + state;
-                Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
-
-                System.Collections.Specialized.NameValueCollection query = null;
-                while (query == null)
-                {
-                    var contextTask = listener.GetContextAsync();
-                    var done = await Task.WhenAny(contextTask, Task.Delay(Timeout.Infinite, cancel));
-                    if (done != contextTask) throw new OperationCanceledException(cancel);
-                    var ctx = contextTask.Result;
-                    var q = System.Web.HttpUtility.ParseQueryString(ctx.Request.Url.Query);
-                    bool isAnswer = q["code"] != null || q["error"] != null;
-                    Respond(ctx, isAnswer && q["error"] == null, q["error_description"]);
-                    if (isAnswer) query = q;
-                }
-                // Browser fragt die Seite manchmal ein zweites Mal ab (Vorabruf, Neuladen): kurz weiter beantworten
-                KeepAnswering(listener);
+                var query = await WaitForAnswer(listener, url, q => q["code"] != null || q["error"] != null, false, cancel);
 
                 if (query["error"] != null)
                     throw new InvalidOperationException(Text.T("Anmeldung abgelehnt: {0}", "Sign-in declined: {0}", query["error_description"]));
@@ -187,6 +204,17 @@ namespace KeeLiveSync
                 });
                 string access = tokens.Str("access_token");
                 var account = await Graph.LoadAccount(access);
+                if (!string.IsNullOrEmpty(loginHint) && !account.Matches(loginHint) && account.DriveType == "personal")
+                {
+                    // Private Microsoft-Konten haben oft mehrere Adressen (z. B. outlook.de und outlook.com), Graph liefert nur
+                    // die Hauptadresse – kein Fehler. Die Prüfung gilt Firmenkonten, bei denen sich ein Administrator anmelden kann.
+                    Log.Info("Privates Konto mit anderer Adresse angemeldet (Alias): " + account.Email + " statt " + loginHint);
+                }
+                else if (!string.IsNullOrEmpty(loginHint) && !account.Matches(loginHint))
+                {
+                    Log.Warn("Anmeldung mit anderem Konto als erwartet: " + account.Email + " statt " + loginHint);
+                    throw new WrongAccountException(account.Email, !string.IsNullOrEmpty(account.DriveId));
+                }
                 SaveRefreshToken(account.Id, tokens.Str("refresh_token"));
                 lock (Sync)
                 {
@@ -197,27 +225,206 @@ namespace KeeLiveSync
                     AccessTokens[account.Id] = Tuple.Create(access, DateTime.UtcNow.AddSeconds(tokens.Long("expires_in") - 300));
                 }
                 Log.Info("Angemeldet: " + account.Email + " (" + account.DriveType + ")");
+                FinishBrowser(true, null);
                 return account;
             }
             catch
             {
-                listener.Close();
+                if (!IsPending(listener)) listener.Close();
                 throw;
             }
         }
 
-        private static void KeepAnswering(HttpListener listener)
+        /// <summary>
+        /// Administratorzustimmung für die ganze Organisation (Microsoft 365) als eigener Schritt: Microsoft meldet sich danach
+        /// bei KeeLiveSync zurück, die Anmeldung des eigentlichen Kontos kann direkt folgen. Ohne diesen Weg (Link „Haben Sie
+        /// ein Administratorkonto?“ auf Microsofts Seite) gibt Microsoft die Anmeldung des Administrators zurück.
+        /// </summary>
+        internal static async Task AdminConsent(CancellationToken cancel, string adminHint = null)
         {
+            string state = NewState();
+            string redirect;
+            var listener = StartListener(out redirect);
+            Log.Info("Administratorzustimmung gestartet");
+            try
+            {
+                // Bekannter Administrator (gerade im Browser angemeldet): Anmeldeseite mit prompt=admin_consent – beachtet
+                // login_hint, die bestehende Anmeldung samt MFA wird übernommen, es bleibt nur „Akzeptieren“ (für die ganze
+                // Organisation, ohne Haken). Die Seite /adminconsent ignoriert login_hint und zeigt immer die Kontoauswahl.
+                // Unbekannter Administrator: /adminconsent mit Kennworteingabe (in der Kontoauswahl klickt man sonst das
+                // eigene, nicht berechtigte Konto an).
+                string url = string.IsNullOrEmpty(adminHint)
+                    ? "https://login.microsoftonline.com/organizations/v2.0/adminconsent?client_id=" + ClientId
+                      + "&scope=" + Uri.EscapeDataString("https://graph.microsoft.com/.default")
+                      + "&redirect_uri=" + Uri.EscapeDataString(redirect) + "&state=" + state + "&prompt=login"
+                    : "https://login.microsoftonline.com/organizations/oauth2/authorize?client_id=" + ClientId
+                      + "&response_type=code&response_mode=query&prompt=admin_consent"
+                      + "&resource=" + Uri.EscapeDataString("https://graph.microsoft.com")
+                      + "&redirect_uri=" + Uri.EscapeDataString(redirect) + "&state=" + state
+                      + "&login_hint=" + Uri.EscapeDataString(adminHint);
+                var query = await WaitForAnswer(listener, url, q => q["admin_consent"] != null || q["code"] != null || q["error"] != null, true, cancel);
+                if (query["error"] != null)
+                    throw new InvalidOperationException(Text.T("Freigabe nicht erteilt: {0}", "Approval not granted: {0}", query["error_description"] ?? query["error"]));
+                if (query["state"] != state) throw new InvalidOperationException("state mismatch");
+                Log.Info("Administratorzustimmung erteilt (Mandant " + query["tenant"] + ")");
+            }
+            catch
+            {
+                if (!IsPending(listener)) listener.Close();
+                throw;
+            }
+        }
+
+        /// <summary>
+        /// Microsoft-Konten, die auf diesem PC schon verwendet werden (OneDrive, Office, Windows), als Vorschläge für die
+        /// Anmeldung; bereits in KeeLiveSync angemeldete Konten fehlen
+        /// </summary>
+        internal static List<string> KnownAddresses()
+        {
+            var found = new List<string>();
+            Action<Microsoft.Win32.RegistryKey, string, string> collect = (hive, path, valueName) =>
+            {
+                try
+                {
+                    using (var key = hive.OpenSubKey(path))
+                    {
+                        if (key == null) return;
+                        foreach (var name in key.GetSubKeyNames())
+                        {
+                            if (valueName == null)
+                            {
+                                found.Add(name);
+                                continue;
+                            }
+                            using (var sub = key.OpenSubKey(name))
+                                if (sub != null) found.Add(sub.GetValue(valueName) as string);
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Log.Warn("Bekannte Konten nicht lesbar (" + path + "): " + ex.Message);
+                }
+            };
+            var cu = Microsoft.Win32.Registry.CurrentUser;
+            collect(cu, @"Software\Microsoft\OneDrive\Accounts", "UserEmail");
+            collect(cu, @"Software\Microsoft\Office\16.0\Common\Identity\Identities", "EmailAddress");
+            collect(cu, @"Software\Microsoft\Windows NT\CurrentVersion\WorkplaceJoin\JoinInfo", "UserEmail");
+            collect(Microsoft.Win32.Registry.LocalMachine, @"SYSTEM\CurrentControlSet\Control\CloudDomainJoin\JoinInfo", "UserEmail");
+            collect(cu, @"Software\Microsoft\IdentityCRL\UserExtendedProperties", null);
+            var signedIn = All.Select(a => a.Email).Concat(All.Select(a => a.Upn)).Where(x => x != null).ToList();
+            return found.Where(a => !string.IsNullOrWhiteSpace(a) && a.Contains("@"))
+                .Select(a => a.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Where(a => !signedIn.Contains(a, StringComparer.OrdinalIgnoreCase))
+                .ToList();
+        }
+
+        private static string NewState()
+        {
+            byte[] buf = new byte[32];
+            using (var rng = RandomNumberGenerator.Create()) rng.GetBytes(buf);
+            return Base64Url(buf);
+        }
+
+        /// <summary>Lauscht auf http://localhost:&lt;freier Port&gt;/ für Microsofts Rückmeldung</summary>
+        private static HttpListener StartListener(out string redirect)
+        {
+            var probe = new TcpListener(IPAddress.Loopback, 0);
+            probe.Start();
+            int port = ((IPEndPoint)probe.LocalEndpoint).Port;
+            probe.Stop();
+            redirect = "http://localhost:" + port + "/";
+            var listener = new HttpListener();
+            listener.Prefixes.Add(redirect);
+            listener.Start();
+            return listener;
+        }
+
+        // Rückmeldung des Browsers, die noch offen gehalten wird: Folgt ein weiterer Schritt (Freigabe, erneute Anmeldung), wird
+        // derselbe Tab dorthin umgeleitet statt ein neues Fenster zu öffnen; sonst bekommt er die Abschlussseite
+        private static readonly object BrowserSync = new object();
+        private static HttpListenerContext _pending;
+        private static HttpListener _pendingListener;
+        private static bool _pendingConsent;
+
+        private static bool IsPending(HttpListener listener)
+        {
+            lock (BrowserSync) return _pendingListener == listener;
+        }
+
+        /// <summary>Microsoft-Seite öffnen: im wartenden Tab per Umleitung, sonst im Standardbrowser</summary>
+        private static void OpenInBrowser(string url)
+        {
+            lock (BrowserSync)
+            {
+                if (_pending != null)
+                {
+                    try
+                    {
+                        _pending.Response.Redirect(url);
+                        _pending.Response.Close();
+                    }
+                    catch (Exception ex)
+                    {
+                        Log.Warn("Umleitung im Browser nicht möglich: " + ex.Message);
+                        Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+                    }
+                    ClosePending(c =>
+                    {
+                        c.Response.Redirect(url);
+                        c.Response.Close();
+                    });
+                    return;
+                }
+            }
+            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+        }
+
+        /// <summary>Wartenden Browser-Tab mit der Abschlussseite beantworten (Erfolg oder Fehlermeldung)</summary>
+        internal static void FinishBrowser(bool ok, string error)
+        {
+            lock (BrowserSync)
+            {
+                if (_pending == null) return;
+                try
+                {
+                    Respond(_pending, ok, error, _pendingConsent);
+                }
+                catch (Exception ex)
+                {
+                    Log.Warn("Browser-Seite nicht beantwortet: " + ex.Message);
+                }
+                bool consent = _pendingConsent;
+                ClosePending(c => Respond(c, ok, error, consent));
+            }
+        }
+
+        /// <param name="repeat">Antwort auf erneute Aufrufe derselben Adresse (Neuladen, Vorabruf, Umleitungen des
+        /// Microsoft-Kontos) – eine Minute lang, sonst sieht der Browser „Verbindung verweigert“</param>
+        private static void ClosePending(Action<HttpListenerContext> repeat)
+        {
+            var listener = _pendingListener;
+            _pending = null;
+            _pendingListener = null;
             Task.Run(async () =>
             {
-                var until = DateTime.UtcNow.AddSeconds(15);
+                var until = DateTime.UtcNow.AddMinutes(1);
                 try
                 {
                     while (DateTime.UtcNow < until)
                     {
                         var t = listener.GetContextAsync();
                         if (await Task.WhenAny(t, Task.Delay(until - DateTime.UtcNow)) != t) break;
-                        Respond(t.Result, true, null);
+                        Log.Info("Browser ruft die Rückmeldung erneut auf");
+                        try
+                        {
+                            repeat(t.Result);
+                        }
+                        catch (Exception ex)
+                        {
+                            Log.Warn("Erneuter Aufruf nicht beantwortet: " + ex.Message);
+                        }
                     }
                 }
                 catch (Exception)
@@ -231,13 +438,53 @@ namespace KeeLiveSync
             });
         }
 
-        private static void Respond(HttpListenerContext ctx, bool ok, string error)
+        /// <summary>Öffnet die Microsoft-Seite und wartet auf deren Rückmeldung; der Tab bleibt bis zum nächsten Schritt offen</summary>
+        private static async Task<System.Collections.Specialized.NameValueCollection> WaitForAnswer(HttpListener listener, string url,
+            Func<System.Collections.Specialized.NameValueCollection, bool> isAnswer, bool consent, CancellationToken cancel)
         {
-            string title = ok ? Text.T("Angemeldet", "Signed in") : Text.T("Anmeldung nicht abgeschlossen", "Sign-in not completed");
-            string body = ok
-                ? Text.T("KeeLiveSync ist jetzt mit deinem Microsoft-Konto verbunden. Du kannst dieses Fenster schließen und zu KeePass zurückkehren.",
-                    "KeeLiveSync is now connected to your Microsoft account. You can close this window and return to KeePass.")
-                : WebUtility.HtmlEncode(error ?? "");
+            OpenInBrowser(url);
+            while (true)
+            {
+                var contextTask = listener.GetContextAsync();
+                var done = await Task.WhenAny(contextTask, Task.Delay(Timeout.Infinite, cancel));
+                if (done != contextTask) throw new OperationCanceledException(cancel);
+                var ctx = contextTask.Result;
+                var q = System.Web.HttpUtility.ParseQueryString(ctx.Request.Url.Query);
+                if (!isAnswer(q))
+                {
+                    ctx.Response.StatusCode = 404;
+                    ctx.Response.Close();
+                    continue;
+                }
+                bool ok = q["error"] == null;
+                string error = q["error_description"] ?? q["error"];
+                lock (BrowserSync)
+                {
+                    FinishBrowser(false, null);
+                    _pending = ctx;
+                    _pendingListener = listener;
+                    _pendingConsent = consent;
+                }
+                // ohne weiteren Schritt spätestens nach 20 Sekunden abschließen
+                _ = Task.Delay(20000).ContinueWith(t =>
+                {
+                    lock (BrowserSync)
+                        if (_pending == ctx) FinishBrowser(ok, error);
+                });
+                return q;
+            }
+        }
+
+        private static void Respond(HttpListenerContext ctx, bool ok, string error, bool consent)
+        {
+            string title = !ok ? (consent ? Text.T("Freigabe nicht abgeschlossen", "Approval not completed") : Text.T("Anmeldung nicht abgeschlossen", "Sign-in not completed"))
+                : consent ? Text.T("Freigegeben", "Approved") : Text.T("Angemeldet", "Signed in");
+            string body = !ok ? WebUtility.HtmlEncode(error ?? "")
+                : consent
+                    ? Text.T("KeeLiveSync ist jetzt für deine Organisation freigegeben. Du kannst dieses Fenster schließen – die Anmeldung mit deinem Konto folgt gleich.",
+                        "KeeLiveSync is now approved for your organization. You can close this window – signing in with your account follows next.")
+                    : Text.T("KeeLiveSync ist jetzt mit deinem Microsoft-Konto verbunden. Du kannst dieses Fenster schließen und zu KeePass zurückkehren.",
+                        "KeeLiveSync is now connected to your Microsoft account. You can close this window and return to KeePass.");
             string html = "<!doctype html><html><head><meta charset='utf-8'><title>KeeLiveSync</title><style>"
                           + "body{margin:0;font-family:'Segoe UI',system-ui,sans-serif;background:#f3f6f9;color:#1f2933;display:flex;align-items:center;justify-content:center;height:100vh}"
                           + ".card{background:#fff;border-radius:14px;box-shadow:0 8px 30px rgba(15,40,70,.12);padding:36px 44px;max-width:440px;text-align:center}"

@@ -265,14 +265,24 @@ namespace KeeLiveSync
                 var expected = Accounts.Find(accountId);
                 using (var cts = new System.Threading.CancellationTokenSource(TimeSpan.FromMinutes(5)))
                 {
-                    var acc = await Accounts.SignIn(cts.Token);
-                    if (acc.Id != accountId)
+                    string wrong = null;
+                    try
                     {
-                        Log.Warn("Erneute Anmeldung mit anderem Konto: " + acc.Email);
+                        var acc = await Accounts.SignIn(cts.Token, expected != null ? expected.Email : null);
+                        if (acc.Id != accountId) wrong = acc.Email;
+                    }
+                    catch (WrongAccountException ex)
+                    {
+                        wrong = ex.Email;
+                    }
+                    if (wrong != null)
+                    {
+                        Log.Warn("Erneute Anmeldung mit anderem Konto: " + wrong);
+                        Accounts.FinishBrowser(false, Text.T("Für diese Datenbank wird „{0}“ gebraucht.", "This database needs \"{0}\".", expected != null ? expected.Email : "?"));
                         MessageBox.Show(_host.MainWindow,
                             Text.T("Du hast dich mit „{0}“ angemeldet. Für diese Datenbank wird aber „{1}“ gebraucht.",
                                 "You signed in as \"{0}\", but this database needs \"{1}\".",
-                                acc.Email, expected != null ? expected.Email : "?"),
+                                wrong, expected != null ? expected.Email : "?"),
                             "KeeLiveSync", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                         return;
                     }
@@ -280,9 +290,14 @@ namespace KeeLiveSync
                 _engine.Resume(accountId);
                 _host.MainWindow.Activate();
             }
+            catch (OperationCanceledException)
+            {
+                Log.Info("Erneute Anmeldung nicht abgeschlossen (nach 5 Minuten beendet)");
+            }
             catch (Exception ex)
             {
                 Log.Error("Erneute Anmeldung fehlgeschlagen", ex);
+                Accounts.FinishBrowser(false, ex.Message);
             }
             finally
             {

@@ -46,6 +46,19 @@ namespace KeeLiveSync.UI
         private readonly Label _linkChipText;
         private readonly System.Windows.Forms.Timer _linkPasteTimer;
         private readonly Panel _linkCard;
+        /// <summary>Datenbanken im Ordner eines Freigabelinks (bleibt im Reiter „Freigabelink“)</summary>
+        private readonly Panel _linkListFrame;
+        private readonly Button _linkRefresh;
+        /// <summary>Fehlermeldung im Reiter „Freigabelink“ unter dem Link – die Statuszeile ist für längere Texte zu klein</summary>
+        private readonly Label _linkError;
+        private readonly ListView _linkList;
+        private readonly Label _linkEmpty;
+        /// <summary>Ordner, auf den der geprüfte Freigabelink zeigt (für F5)</summary>
+        private DriveItem _linkFolder;
+        /// <summary>Statuszeile des gerade nicht sichtbaren Reiters (jeder Reiter hat seine eigene Meldung)</summary>
+        private string _otherStatus = "";
+        private Color _otherStatusColor = Theme.Muted;
+        private bool _onBrowse = true;
         private readonly Label _linkCardTitle;
         private readonly Label _linkCardInfo;
         private readonly ProgressBar _busy;
@@ -149,7 +162,7 @@ namespace KeeLiveSync.UI
             {
                 AutoSize = false, Location = new Point(23, 120), Size = new Size(614, 60), TextAlign = ContentAlignment.MiddleCenter,
                 ForeColor = Theme.Muted, BackColor = Color.White, Visible = false,
-                Text = Text_("Keine KeePass-Datenbanken (.kdbx) in diesem Ordner.", "No KeePass databases (.kdbx) in this folder.")
+                Text = NoDatabasesText
             };
             _browsePage.Controls.AddRange(new Control[] { _empty, _up, _refresh, _crumb, listFrame });
             _empty.BringToFront();
@@ -162,7 +175,7 @@ namespace KeeLiveSync.UI
                 Text = Text_("Für eine Datenbank, die dir jemand freigegeben hat: Link aus OneDrive („Teilen“ → „Link kopieren“) hier einfügen.",
                     "For a database someone shared with you: paste the link from OneDrive (\"Share\" → \"Copy link\") here.")
             };
-            _linkBox = new TextBox { Location = new Point(22, 52), Size = new Size(500, 30), Font = Theme.UiFont(10.5f) };
+            _linkBox = new TextBox { Location = new Point(22, 52), Size = new Size(462, 30), Font = Theme.UiFont(10.5f) };
             _linkBox.HandleCreated += (s, e) => SetCueBanner(_linkBox, Text_("https://1drv.ms/… hier einfügen", "Paste https://1drv.ms/… here"));
             // eingefügter Link: kurz warten, dann selbst prüfen
             _linkPasteTimer = new System.Windows.Forms.Timer { Interval = 400 };
@@ -177,16 +190,21 @@ namespace KeeLiveSync.UI
                 if (_linkBox.Text.Trim().StartsWith("http", StringComparison.OrdinalIgnoreCase) && _linkBox.Text.Trim().Length > 20) _linkPasteTimer.Start();
             };
             // geprüfter Link kompakt als „Chip“ statt der langen Adresse
-            _linkChip = new Panel { Location = new Point(22, 51), Size = new Size(500, 32), BackColor = Theme.Surface, Visible = false };
+            _linkChip = new Panel { Location = new Point(22, 51), Size = new Size(462, 32), BackColor = Theme.Surface, Visible = false };
             _linkChip.Paint += (s, e) =>
             {
                 using (var p = new Pen(Theme.Line)) e.Graphics.DrawRectangle(p, 0, 0, _linkChip.Width - 1, _linkChip.Height - 1);
             };
             var chipIcon = new Label { AutoSize = false, Location = new Point(8, 5), Size = new Size(22, 22), Text = "🔗", Font = new Font("Segoe UI Emoji", 10f), TextAlign = ContentAlignment.MiddleCenter, BackColor = Color.Transparent };
-            _linkChipText = new Label { AutoSize = false, Location = new Point(34, 7), Size = new Size(456, 20), AutoEllipsis = true, ForeColor = Theme.Ink, BackColor = Color.Transparent };
+            _linkChipText = new Label { AutoSize = false, Location = new Point(34, 7), Size = new Size(418, 20), AutoEllipsis = true, ForeColor = Theme.Ink, BackColor = Color.Transparent };
             _linkChip.Controls.AddRange(new Control[] { chipIcon, _linkChipText });
-            _linkCheck = new Button { Location = new Point(530, 50), Size = new Size(108, 32), Text = Text_("Prüfen", "Check") };
+            _linkCheck = new Button { Location = new Point(492, 50), Size = new Size(108, 32), Text = Text_("Prüfen", "Check") };
             Theme.Secondary(_linkCheck);
+            // wie im Reiter „Mein OneDrive“: geprüften Link bzw. dessen Ordner neu laden
+            _linkRefresh = new Button { Location = new Point(608, 52), Size = new Size(30, 28), Image = Theme.RefreshIcon(Theme.ScaleScreen(18)), Visible = false };
+            Theme.Secondary(_linkRefresh);
+            _linkRefresh.Click += async (s, e) => await RefreshLink();
+            tips.SetToolTip(_linkRefresh, Text_("Aktualisieren (F5)", "Refresh (F5)"));
             _linkCheck.Click += async (s, e) =>
             {
                 if (_linkChip.Visible) EditLink();
@@ -203,7 +221,26 @@ namespace KeeLiveSync.UI
             _linkCardTitle = new Label { AutoSize = true, Location = new Point(68, 16), Font = Theme.SemiboldFont(10.5f), ForeColor = Theme.Ink };
             _linkCardInfo = new Label { AutoSize = false, Location = new Point(68, 40), Size = new Size(536, 22), ForeColor = Theme.Muted, AutoEllipsis = true };
             _linkCard.Controls.AddRange(new Control[] { cardIcon, _linkCardTitle, _linkCardInfo });
-            _linkPage.Controls.AddRange(new Control[] { linkHint, _linkChip, _linkBox, _linkCheck, _linkCard });
+            _linkListFrame = new Panel { Location = new Point(22, 96), Size = new Size(616, 216), BackColor = Theme.Line, Padding = new Padding(1), Visible = false };
+            _linkList = new ListView
+            {
+                Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true, HideSelection = false, MultiSelect = false,
+                BorderStyle = BorderStyle.None, HeaderStyle = ColumnHeaderStyle.Nonclickable, SmallImageList = images
+            };
+            _linkList.Columns.Add(Text_("Name", "Name"), 330);
+            _linkList.Columns.Add(Text_("Geändert", "Modified"), 170);
+            _linkList.Columns.Add(Text_("Größe", "Size"), 90, HorizontalAlignment.Right);
+            _linkList.SelectedIndexChanged += (s, e) => SetSelected(_linkList.SelectedItems.Count == 1 ? _linkList.SelectedItems[0].Tag as DriveItem : null);
+            _linkList.ItemActivate += async (s, e) => await OpenSelected();
+            _linkListFrame.Controls.Add(_linkList);
+            _linkEmpty = new Label
+            {
+                AutoSize = false, Location = new Point(23, 150), Size = new Size(614, 60), TextAlign = ContentAlignment.MiddleCenter,
+                ForeColor = Theme.Muted, BackColor = Color.White, Visible = false
+            };
+            _linkError = new Label { AutoSize = false, Location = new Point(22, 96), Size = new Size(616, 80), ForeColor = Theme.Bad, Visible = false };
+            _linkPage.Controls.AddRange(new Control[] { linkHint, _linkChip, _linkBox, _linkCheck, _linkRefresh, _linkError, _linkCard, _linkEmpty, _linkListFrame });
+            _linkEmpty.BringToFront();
 
             // Fuß
             var footer = new Panel { Location = new Point(0, 516), Size = new Size(660, 64), BackColor = Theme.Surface };
@@ -232,6 +269,7 @@ namespace KeeLiveSync.UI
                 if (e.KeyCode == Keys.Escape) _cancel.PerformClick();
                 if (e.KeyCode == Keys.Back && _browsePage.Visible && !_linkBox.Focused) GoUp();
                 if (e.KeyCode == Keys.F5 && _browsePage.Visible) RefreshFolder();
+                if (e.KeyCode == Keys.F5 && _linkPage.Visible && _linkChip.Visible) _ = RefreshLink();
             };
         }
 
@@ -261,6 +299,16 @@ namespace KeeLiveSync.UI
 
         private void ShowPage(bool browse)
         {
+            if (_onBrowse != browse)
+            {
+                _onBrowse = browse;
+                string text = _status.Text;
+                Color color = _status.ForeColor;
+                _status.Text = _otherStatus;
+                _status.ForeColor = _otherStatusColor;
+                _otherStatus = text;
+                _otherStatusColor = color;
+            }
             _browsePage.Visible = browse;
             _linkPage.Visible = !browse;
             _tabBrowse.ForeColor = browse ? Theme.Accent : Theme.Muted;
@@ -269,12 +317,14 @@ namespace KeeLiveSync.UI
             _tabLine.Location = new Point(active.Left, active.Bottom + 4);
             _tabLine.Width = active.Width;
             SetSelected(null);
+            if (!browse && _linkListFrame.Visible && _linkList.SelectedItems.Count == 1) SetSelected(_linkList.SelectedItems[0].Tag as DriveItem);
             if (!browse) _linkBox.Focus();
         }
 
         private void SetBusy(bool busy, string text)
         {
             _busy.Visible = busy;
+            _linkError.Visible = false;
             _status.ForeColor = Theme.Muted;
             _status.Text = text ?? "";
             UseWaitCursor = busy && _signInCancel == null;
@@ -284,6 +334,14 @@ namespace KeeLiveSync.UI
         {
             _busy.Visible = false;
             UseWaitCursor = false;
+            if (!_onBrowse)
+            {
+                _linkError.Text = text;
+                _linkError.Visible = true;
+                _linkError.BringToFront();
+                _status.Text = "";
+                return;
+            }
             _status.ForeColor = Theme.Bad;
             _status.Text = text;
         }
@@ -316,7 +374,24 @@ namespace KeeLiveSync.UI
             _switchAccount.Left = _accountBar.ClientSize.Width - _switchAccount.Width - Theme.Scale(this, 22);
             KeePass.Program.Config.CustomConfig.SetString("KeeLiveSync.LastAccount", _account.Id);
             _path.Clear();
+            if (string.IsNullOrEmpty(_account.DriveId))
+            {
+                _list.Items.Clear();
+                _crumb.Text = "";
+                _up.Enabled = _refresh.Enabled = false;
+                _empty.Text = Text_("„{0}“ hat kein eigenes OneDrive. Eine freigegebene Datenbank öffnest du über den Reiter „Freigabelink“. Hast du dich nur als Administrator zur Zustimmung angemeldet, melde dich mit dem gewünschten Konto an.",
+                    "\"{0}\" has no OneDrive of its own. Open a shared database in the \"Sharing link\" tab. If you only signed in as an administrator to give consent, sign in with the account you want to use.", _account.Email);
+                _empty.Visible = true;
+                SetBusy(false, "");
+                return;
+            }
+            _refresh.Enabled = true;
             LoadFolder(null);
+        }
+
+        private static string NoDatabasesText
+        {
+            get { return Text_("Keine KeePass-Datenbanken (.kdbx) in diesem Ordner.", "No KeePass databases (.kdbx) in this folder."); }
         }
 
         private void ShowAccountMenu()
@@ -344,6 +419,9 @@ namespace KeeLiveSync.UI
                 signOut.DropDownItems.Add(a.Email, Theme.Avatar(a.Initials, Theme.ScaleScreen(20)), (s, e) => SignOutAccount(acc));
             }
             menu.Items.Add(signOut);
+            menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add(Text_("Für die ganze Organisation freigeben (Administrator) …", "Approve for the whole organization (administrator) …"), null,
+                (s, e) => Accounts.OpenAdminConsent());
             menu.Show(_switchAccount, new Point(0, _switchAccount.Height));
         }
 
@@ -362,14 +440,45 @@ namespace KeeLiveSync.UI
             }
         }
 
+        /// <summary>Konto wählen (auf dem PC bekannte Konten oder eigene Eingabe), dann gezielt dieses Konto anmelden</summary>
         private async Task SignIn()
         {
+            string last = KeePass.Program.Config.CustomConfig.GetString("KeeLiveSync.LastAddress", "");
+            string address;
+            using (var pick = new AccountPickForm(Accounts.KnownAddresses(), last))
+            {
+                if (pick.ShowDialog(this) != DialogResult.OK) return;
+                address = pick.Address;
+            }
+            KeePass.Program.Config.CustomConfig.SetString("KeeLiveSync.LastAddress", address);
+            // zuerst still prüfen: angemeldet ohne Eingabe, oder Microsoft meldet sofort die fehlende Freigabe für die Organisation –
+            // dann gleich die Freigabe-Seite statt Microsofts Seite „Administratorgenehmigung erforderlich“
+            await SignInAs(address, silent: true);
+        }
+
+        /// <summary>
+        /// Anmeldung mit vorgegebenem Konto (Microsoft bekommt die Adresse als login_hint). Kommt ein anderes
+        /// Konto zurück, wird es nicht gespeichert. Ein Administrator ohne eigenes OneDrive hat sich über Microsofts Link
+        /// „… mit Administratorkonto anmelden“ angemeldet: Dann unsichtbar prüfen (prompt=none), ob das gewünschte Konto jetzt
+        /// durchkommt – die Freigabe-Seite öffnet sich nur, wenn Microsoft meldet, dass die Freigabe für die Organisation fehlt.
+        /// Sonst einmal mit erzwungener Kennworteingabe für das gewünschte Konto.
+        /// </summary>
+        /// <param name="admin">Administrator, der sich zuvor statt des gewünschten Kontos angemeldet hat (für die stille Prüfung)</param>
+        private async Task SignInAs(string address, bool afterApproval = false, bool forceLogin = false, string admin = null, bool silent = false, int attempt = 0)
+        {
+            silent = silent || admin != null;
+            string approveAs = null, nextAdmin = null;
+            bool approve = false, retry = false, interactive = false, again = false;
             _signInCancel = new CancellationTokenSource();
-            SetBusy(true, Text_("Anmeldung im Browser läuft … (Abbrechen beendet das Warten)", "Signing in in your browser … (Cancel stops waiting)"));
+            SetBusy(true, afterApproval || silent
+                ? Text_("Anmeldung als „{0}“ läuft …", "Signing in as \"{0}\" …", address)
+                : forceLogin
+                    ? Text_("Im Browser war ein anderes Konto angemeldet – bitte als „{0}“ anmelden …", "Another account was signed in in the browser – please sign in as \"{0}\" …", address)
+                    : Text_("Anmeldung als „{0}“ im Browser läuft … (Abbrechen beendet das Warten)", "Signing in as \"{0}\" in your browser … (Cancel stops waiting)", address));
             _signIn.Enabled = false;
             try
             {
-                _account = await Accounts.SignIn(_signInCancel.Token);
+                _account = await Accounts.SignIn(_signInCancel.Token, address, forceLogin, silent);
                 Activate();
                 SetBusy(false, "");
                 UpdateAccount();
@@ -377,17 +486,118 @@ namespace KeeLiveSync.UI
             catch (OperationCanceledException)
             {
                 SetBusy(false, Text_("Anmeldung abgebrochen.", "Sign-in cancelled."));
+                Accounts.FinishBrowser(false, Text_("Anmeldung abgebrochen.", "Sign-in cancelled."));
+            }
+            catch (WrongAccountException ex)
+            {
+                Activate();
+                if (!ex.HasDrive && !afterApproval && !silent)
+                {
+                    Log.Info("Administrator „" + ex.Email + "“ statt „" + address + "“ zurückgegeben – stille Prüfung der Freigabe");
+                    nextAdmin = ex.Email;
+                }
+                else if (!forceLogin) retry = true;
+                else
+                {
+                    ShowError(Text_("Angemeldet wurde „{0}“ statt „{1}“.", "Signed in as \"{0}\" instead of \"{1}\".", ex.Email, address));
+                    Accounts.FinishBrowser(false, _status.Text);
+                }
             }
             catch (Exception ex)
             {
-                Log.Error("Anmeldung fehlgeschlagen", ex);
-                ShowError(Text_("Anmeldung fehlgeschlagen: ", "Sign-in failed: ") + ex.Message);
+                string m = ex.Message ?? "";
+                // „Zur Anwendung zurückkehren“ auf Microsofts Seite „Administratorgenehmigung erforderlich“ bzw. consent_required
+                // bei der stillen Prüfung (AADSTS65001/65004/90094)
+                bool consentMissing = m.IndexOf("consent", StringComparison.OrdinalIgnoreCase) >= 0 || m.Contains("AADSTS65001") || m.Contains("AADSTS90094");
+                if (consentMissing && afterApproval && silent && attempt < 10)
+                {
+                    // Freigabe gerade erteilt: Microsoft braucht oft ein paar Sekunden, bis sie überall gilt
+                    Log.Info("Freigabe noch nicht wirksam, neuer Versuch in 3 s");
+                    again = true;
+                }
+                else if (consentMissing && afterApproval)
+                {
+                    // Freigabe erteilt, deckt die angeforderten Berechtigungen aber nicht ab – nicht auf Microsofts Seite
+                    // „Administratorgenehmigung erforderlich“ weiterleiten, sondern klar melden
+                    Log.Warn("Freigabe erteilt, aber weiterhin keine Zustimmung: " + m);
+                    ShowError(Text_("Die Freigabe wurde erteilt, gilt aber noch nicht für KeeLiveSync. Bitte in einigen Minuten erneut anmelden.",
+                        "The approval was granted but does not apply to KeeLiveSync yet. Please sign in again in a few minutes."));
+                    Accounts.FinishBrowser(false, _status.Text);
+                }
+                else if (consentMissing)
+                {
+                    Log.Info("Freigabe für die Organisation fehlt: " + m);
+                    approve = true;
+                    approveAs = admin;
+                }
+                else if (silent)
+                {
+                    // stille Prüfung braucht eine Eingabe (z. B. Kennwort) – normal im Browser weiter
+                    Log.Info("Stille Anmeldung nicht möglich, weiter im Browser: " + m);
+                    interactive = true;
+                }
+                else
+                {
+                    Log.Error("Anmeldung fehlgeschlagen", ex);
+                    ShowError(Text_("Anmeldung fehlgeschlagen: ", "Sign-in failed: ") + m);
+                    Accounts.FinishBrowser(false, m);
+                }
             }
             finally
             {
                 _signInCancel = null;
                 _signIn.Enabled = true;
             }
+            if (nextAdmin != null) await SignInAs(address, false, false, nextAdmin);
+            else if (approve)
+            {
+                // nach der Freigabe still anmelden: nur die stille Anmeldung hält sich sicher an login_hint – die normale nimmt
+                // die gerade aktive Browser-Anmeldung des Administrators
+                if (await Approve(approveAs)) await SignInAs(address, true, silent: true);
+            }
+            else if (again)
+            {
+                await Task.Delay(3000);
+                await SignInAs(address, true, silent: true, attempt: attempt + 1);
+            }
+            else if (retry) await SignInAs(address, afterApproval, true);
+            else if (interactive) await SignInAs(address, afterApproval);
+        }
+
+        /// <summary>
+        /// Freigabe für die ganze Organisation als eigener Schritt (Microsofts Zustimmungsseite ohne Haken „Im Namen der Organisation“)
+        /// </summary>
+        /// <param name="admin">bereits im Browser angemeldetes Administratorkonto oder null (Administrator meldet sich erst an)</param>
+        private async Task<bool> Approve(string admin)
+        {
+            _signInCancel = new CancellationTokenSource();
+            SetBusy(true, admin != null
+                ? Text_("Einmalige Freigabe für deine Organisation: bitte im Browser „Akzeptieren“ wählen …", "One-time approval for your organization: please choose \"Accept\" in the browser …")
+                : Text_("Ein Administrator muss KeeLiveSync einmalig für deine Organisation freigeben: im Browser mit dem Administratorkonto anmelden und „Akzeptieren“ wählen …",
+                    "An administrator must approve KeeLiveSync once for your organization: sign in with the administrator account in the browser and choose \"Accept\" …"));
+            _signIn.Enabled = false;
+            try
+            {
+                await Accounts.AdminConsent(_signInCancel.Token, admin);
+                return true;
+            }
+            catch (OperationCanceledException)
+            {
+                SetBusy(false, Text_("Freigabe abgebrochen.", "Approval cancelled."));
+                Accounts.FinishBrowser(false, Text_("Freigabe abgebrochen.", "Approval cancelled."));
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Administratorzustimmung fehlgeschlagen", ex);
+                ShowError(ex.Message);
+                Accounts.FinishBrowser(false, ex.Message);
+            }
+            finally
+            {
+                _signInCancel = null;
+                _signIn.Enabled = true;
+            }
+            return false;
         }
 
         // ---------- Durchsuchen ----------
@@ -398,6 +608,7 @@ namespace KeeLiveSync.UI
             SetSelected(null);
             _list.Items.Clear();
             _empty.Visible = false;
+            _empty.Text = NoDatabasesText;
             _up.Enabled = _path.Count > 0;
             _crumb.Text = "OneDrive" + string.Concat(_path.Reverse().Select(f => "  ›  " + f.Name));
             SetBusy(true, Text_("Lade Ordner …", "Loading folder …"));
@@ -525,7 +736,12 @@ namespace KeeLiveSync.UI
                 var items = await Graph.Children(_account.Id, folder.DriveId, folder.Id);
                 RememberScroll();
                 _path.Push(folder);
-                _crumb.Text = "OneDrive" + string.Concat(_path.Reverse().Select(f => "  ›  " + f.Name));
+                // Ordner eines anderen Kontos ganz oben: Besitzer statt „OneDrive“, sonst wirkt er wie ein eigener Ordner
+                var bottom = _path.Last();
+                string root = bottom.DriveId != null && bottom.DriveId != _account.DriveId
+                    ? (bottom.OwnerName ?? Text_("Freigabe", "Shared"))
+                    : "OneDrive";
+                _crumb.Text = root + string.Concat(_path.Reverse().Select(f => "  ›  " + f.Name));
                 _up.Enabled = true;
                 _list.Items.Clear();
                 foreach (var i in items.Where(i => i.IsKdbx))
@@ -535,6 +751,11 @@ namespace KeeLiveSync.UI
                     lvi.SubItems.Add(KeeLiveSync.Text.Size(i.Size));
                     _list.Items.Add(lvi);
                 }
+                _empty.Text = string.IsNullOrEmpty(folder.OwnerName)
+                    ? Text_("Dieser freigegebene Ordner enthält noch keine KeePass-Datenbank (.kdbx). Sobald eine darin liegt: ↻ Aktualisieren.",
+                        "This shared folder doesn't contain a KeePass database (.kdbx) yet. Once there is one: ↻ Refresh.")
+                    : Text_("Dieser freigegebene Ordner enthält noch keine KeePass-Datenbank (.kdbx). Bitte {0}, eine hineinzulegen, dann ↻ Aktualisieren.",
+                        "This shared folder doesn't contain a KeePass database (.kdbx) yet. Ask {0} to put one there, then ↻ Refresh.", folder.OwnerName);
                 _empty.Visible = _list.Items.Count == 0;
                 SetBusy(false, Text_("Freigegeben von {0}", "Shared by {0}", folder.OwnerName ?? "?"));
             }
@@ -551,6 +772,9 @@ namespace KeeLiveSync.UI
         {
             string link = _linkBox.Text.Trim();
             _linkCard.Visible = false;
+            _linkListFrame.Visible = false;
+            _linkEmpty.Visible = false;
+            _linkFolder = null;
             SetSelected(null);
             if (!link.StartsWith("http", StringComparison.OrdinalIgnoreCase))
             {
@@ -564,10 +788,9 @@ namespace KeeLiveSync.UI
                 ShowLinkChip(link, item);
                 if (item.IsFolder)
                 {
-                    // Link auf einen freigegebenen Ordner: dessen Datenbanken im Reiter „Mein OneDrive“ zeigen
-                    ShowPage(true);
-                    _path.Clear();
-                    await LoadRemoteFolder(item);
+                    // Link auf einen freigegebenen Ordner: dessen Datenbanken direkt hier im Reiter „Freigabelink“ zur Auswahl
+                    _linkFolder = item;
+                    await LoadLinkFolder();
                     return;
                 }
                 if (!item.IsKdbx)
@@ -598,6 +821,55 @@ namespace KeeLiveSync.UI
             }
         }
 
+        /// <summary>Geprüften Link neu laden: Ordner neu auflisten, Datei-Link neu prüfen (Stand, Größe, Bearbeiter)</summary>
+        private async Task RefreshLink()
+        {
+            if (_linkFolder != null) await LoadLinkFolder();
+            else await CheckLink();
+        }
+
+        /// <summary>Datenbanken im Ordner des Freigabelinks in der Liste des Reiters „Freigabelink“ zeigen</summary>
+        private async Task LoadLinkFolder()
+        {
+            var folder = _linkFolder;
+            if (folder == null) return;
+            SetBusy(true, Text_("Lade freigegebenen Ordner …", "Loading shared folder …"));
+            SetSelected(null);
+            try
+            {
+                var items = await Graph.Children(_account.Id, folder.DriveId, folder.Id);
+                if (folder != _linkFolder) return;
+                _linkList.Items.Clear();
+                foreach (var i in items.Where(i => i.IsKdbx).OrderBy(i => i.Name, StringComparer.CurrentCultureIgnoreCase))
+                {
+                    var lvi = new ListViewItem(i.Name, "kdbx") { Tag = i, Font = Theme.SemiboldFont(9.75f) };
+                    lvi.SubItems.Add(KeeLiveSync.Text.Ago(i.Modified) + (string.IsNullOrEmpty(i.ModifiedBy) ? "" : " · " + i.ModifiedBy.Split(' ')[0]));
+                    lvi.SubItems.Add(KeeLiveSync.Text.Size(i.Size));
+                    _linkList.Items.Add(lvi);
+                }
+                _linkListFrame.Visible = true;
+                _linkEmpty.Text = string.IsNullOrEmpty(folder.OwnerName)
+                    ? Text_("Dieser freigegebene Ordner enthält noch keine KeePass-Datenbank (.kdbx). Sobald eine darin liegt: ↻ Aktualisieren.",
+                        "This shared folder doesn't contain a KeePass database (.kdbx) yet. Once there is one: ↻ Refresh.")
+                    : Text_("Dieser freigegebene Ordner enthält noch keine KeePass-Datenbank (.kdbx). Bitte {0}, eine hineinzulegen, dann ↻ Aktualisieren.",
+                        "This shared folder doesn't contain a KeePass database (.kdbx) yet. Ask {0} to put one there, then ↻ Refresh.", folder.OwnerName);
+                _linkEmpty.Visible = _linkList.Items.Count == 0;
+                if (_linkList.Items.Count == 1)
+                {
+                    _linkList.Items[0].Selected = true;
+                    _linkList.Items[0].Focused = true;
+                }
+                SetBusy(false, string.IsNullOrEmpty(folder.OwnerName)
+                    ? Text_("Freigegebener Ordner", "Shared folder")
+                    : Text_("Ordner „{0}“, geteilt von {1}", "Folder \"{0}\" shared by {1}", folder.Name, folder.OwnerName));
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Ordner des Freigabelinks laden fehlgeschlagen", ex);
+                ShowError(Text_("Ordner konnte nicht geladen werden: ", "Could not load folder: ") + ex.Message);
+            }
+        }
+
         /// <summary>Geprüften Link kurz anzeigen: „Freigabelink · 1drv.ms/f/c/e09c…ZPLgm · KeePass-Synctest“</summary>
         private void ShowLinkChip(string link, DriveItem item)
         {
@@ -611,6 +883,7 @@ namespace KeeLiveSync.UI
             }
             _linkChipText.Text = Text_("Freigabelink", "Shared link") + "  ·  " + shortLink + "  ·  " + item.Name;
             _linkChip.Visible = true;
+            _linkRefresh.Visible = true;
             _linkBox.Visible = false;
             _linkCheck.Text = Text_("Ändern", "Change");
         }
@@ -618,9 +891,13 @@ namespace KeeLiveSync.UI
         private void EditLink()
         {
             _linkChip.Visible = false;
+            _linkRefresh.Visible = false;
             _linkBox.Visible = true;
             _linkCheck.Text = Text_("Prüfen", "Check");
             _linkCard.Visible = false;
+            _linkListFrame.Visible = false;
+            _linkEmpty.Visible = false;
+            _linkFolder = null;
             SetSelected(null);
             _linkBox.Focus();
             _linkBox.SelectAll();
@@ -629,7 +906,7 @@ namespace KeeLiveSync.UI
         [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
         private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, string lParam);
 
-        private static void SetCueBanner(TextBox box, string text)
+        internal static void SetCueBanner(TextBox box, string text)
         {
             const int EmSetCueBanner = 0x1501;
             SendMessage(box.Handle, EmSetCueBanner, IntPtr.Zero, text);
