@@ -25,7 +25,13 @@ namespace SyncPoc
     internal static class Program
     {
         private const string ClientId = "d78cc91b-9433-45d9-b126-99ce4fa944ba";
-        private const string Authority = "https://login.microsoftonline.com/common/oauth2/v2.0/";
+        // Gastkonten melden sich beim Mandanten der Organisation an, sonst „common“ (Datei tenant.txt im Profilordner)
+        private static string Authority(string profile)
+        {
+            string file = Path.Combine(ProfileDir(profile), "tenant.txt");
+            string tenant = File.Exists(file) ? File.ReadAllText(file).Trim() : "";
+            return "https://login.microsoftonline.com/" + (tenant.Length > 0 ? tenant : "common") + "/oauth2/v2.0/";
+        }
         private const string Scopes = "Files.ReadWrite.All offline_access User.Read";
         private const string Graph = "https://graph.microsoft.com/v1.0";
         private const string TestFolder = "KeePass-Synctest";
@@ -62,6 +68,8 @@ namespace SyncPoc
             switch (cmd)
             {
                 case "login":
+                    // login <profil> [mandant]: Mandant für Gastzugriff auf eine Organisation
+                    if (args.Length > 2) File.WriteAllText(Path.Combine(ProfileDir(profile), "tenant.txt"), args[2]);
                     await LoginInteractive(profile);
                     Console.WriteLine("Angemeldet: " + await WhoAmI(profile));
                     return 0;
@@ -175,7 +183,7 @@ namespace SyncPoc
             listener.Prefixes.Add(redirect);
             listener.Start();
 
-            string url = Authority + "authorize?client_id=" + ClientId
+            string url = Authority(profile) + "authorize?client_id=" + ClientId
                 + "&response_type=code&response_mode=query&prompt=select_account"
                 + "&redirect_uri=" + Uri.EscapeDataString(redirect)
                 + "&scope=" + Uri.EscapeDataString(Scopes)
@@ -197,7 +205,7 @@ namespace SyncPoc
             if (query["state"] != state)
                 throw new Exception("state passt nicht");
 
-            var tokens = await TokenRequest(new Dictionary<string, string>
+            var tokens = await TokenRequest(profile, new Dictionary<string, string>
             {
                 { "client_id", ClientId },
                 { "grant_type", "authorization_code" },
@@ -209,9 +217,9 @@ namespace SyncPoc
             SaveRefreshToken(profile, (string)tokens["refresh_token"]);
         }
 
-        private static async Task<Dictionary<string, object>> TokenRequest(Dictionary<string, string> form)
+        private static async Task<Dictionary<string, object>> TokenRequest(string profile, Dictionary<string, string> form)
         {
-            var resp = await Http.PostAsync(Authority + "token", new FormUrlEncodedContent(form));
+            var resp = await Http.PostAsync(Authority(profile) + "token", new FormUrlEncodedContent(form));
             string body = await resp.Content.ReadAsStringAsync();
             if (!resp.IsSuccessStatusCode) throw new Exception("Token-Anfrage " + (int)resp.StatusCode + ": " + body);
             return Json.Deserialize<Dictionary<string, object>>(body);
@@ -225,7 +233,7 @@ namespace SyncPoc
             if (AccessTokens.TryGetValue(profile, out at)) return at;
             string rt = LoadRefreshToken(profile);
             if (rt == null) throw new Exception("Profil '" + profile + "' nicht angemeldet – erst 'login " + profile + "'.");
-            var tokens = await TokenRequest(new Dictionary<string, string>
+            var tokens = await TokenRequest(profile, new Dictionary<string, string>
             {
                 { "client_id", ClientId },
                 { "grant_type", "refresh_token" },
