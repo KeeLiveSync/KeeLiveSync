@@ -17,7 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The "KeeLiveSync was updated" notice says "Version … is installed." and stays until it is closed, so
   "What's new" can still be clicked.
 - Setup: smaller window; the update starts on a page with the KeeLiveSync logo and "Install" instead of the
-  "Ready to Install" page; all setup texts describe the plugin installation.
+  "Ready to Install" page; all setup texts describe the plugin installation. The folder page shows the exact
+  target folder of the plugin below the KeePass folder.
 - Release notes: the link to the German version jumps there.
 
 ## [0.5.1] – 2026-12-05

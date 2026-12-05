@@ -16,7 +16,8 @@ Deutsche Fassung von [CHANGELOG.md](CHANGELOG.md), ab Version 0.5.1. Jede Versio
 - Die Einblendung „KeeLiveSync wurde aktualisiert“ meldet „Version … ist installiert.“ und bleibt stehen, bis sie
   geschlossen wird, damit „Neuerungen“ noch angeklickt werden kann.
 - Setup: kleineres Fenster; das Update beginnt auf einer Seite mit dem KeeLiveSync-Logo und „Installieren“ statt
-  auf der Seite „Bereit zur Installation“; alle Texte im Setup beschreiben die Installation des Plugins.
+  auf der Seite „Bereit zur Installation“; alle Texte im Setup beschreiben die Installation des Plugins. Die
+  Ordnerseite zeigt unter dem KeePass-Ordner den genauen Zielordner des Plugins.
 - Versionshinweise: Der Link zur deutschen Fassung springt dorthin.
 
 ## [0.5.1] – 2026-12-05
