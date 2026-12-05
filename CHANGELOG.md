@@ -6,6 +6,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.2] – 2026-12-05
+
+### Added
+- "What's new in version …" in the status indicator menu and "What's new" in the options open the release notes
+  of the running version at any time.
+
+### Changed
+- Notices are only as wide as their content needs (280 to 380 px).
+- The "KeeLiveSync was updated" notice says "Version … is installed." and stays until it is closed, so
+  "What's new" can still be clicked.
+- Setup: smaller window; the update starts on a page with the KeeLiveSync logo and "Install" instead of the
+  "Ready to Install" page; all setup texts describe the plugin installation.
+- Release notes: the link to the German version jumps there.
+
 ## [0.5.1] – 2026-12-05
 
 ### Added
@@ -171,7 +185,8 @@ First public version.
 - Update check through KeePass (`keepass.version`).
 - German and English UI.
 
-[Unreleased]: https://github.com/KeeLiveSync/KeeLiveSync/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/KeeLiveSync/KeeLiveSync/compare/v0.5.2...HEAD
+[0.5.2]: https://github.com/KeeLiveSync/KeeLiveSync/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/KeeLiveSync/KeeLiveSync/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/KeeLiveSync/KeeLiveSync/compare/v0.4.2...v0.5.0
 [0.4.2]: https://github.com/KeeLiveSync/KeeLiveSync/compare/v0.4.1...v0.4.2

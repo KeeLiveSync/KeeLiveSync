@@ -143,6 +143,12 @@ namespace KeeLiveSync.UI
                 var h = OptionsRequested;
                 if (h != null) h();
             });
+            if (update == null)
+            {
+                var current = Updater.Current;
+                menu.Items.Add(Text.T("Neuerungen in Version {0}", "What's new in version {0}", current.ToString(3)), null,
+                    (o, e) => Updater.OpenReleaseNotes(current));
+            }
             var strip = _label.Owner;
             menu.Show(strip, new Point(_label.Bounds.Left, 0), ToolStripDropDownDirection.AboveRight);
         }

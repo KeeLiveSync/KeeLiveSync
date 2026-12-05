@@ -115,11 +115,14 @@ jobs:
           # Überschriften des Abschnitts eine Ebene tiefer, damit sie unter "## Deutsch" stehen
           $de = (Get-Section CHANGELOG.de.md) -replace '(?m)^### ', '#### '
           $notes = @(
-            "🇩🇪 Deutsche Fassung [weiter unten](#deutsch)."
+            # Release-Seiten vergeben keine Sprungmarken für Überschriften: eigener Anker, GitHub macht daraus user-content-deutsch
+            "Deutsche Fassung [weiter unten](#user-content-deutsch)."
             ""
             (Get-Section CHANGELOG.md)
             ""
             "Checksums: SHA256SUMS.txt, signed with the KeeLiveSync release key (SHA256SUMS.txt.sig, RSA/SHA-256, key fingerprint 6A35F060C245973F)."
+            ""
+            '<a id="deutsch"></a>'
             ""
             "## Deutsch"
             ""

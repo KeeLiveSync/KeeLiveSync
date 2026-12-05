@@ -135,12 +135,20 @@ namespace KeeLiveSync.UI
             return (float)Math.Ceiling(g.MeasureString(_body, Font, (int)(Width - 72 * k)).Height);
         }
 
-        /// <summary>Höhe an den Text anpassen (lange Texte, mehrere Zeilen, Aktionsknopf)</summary>
+        /// <summary>Breite an den Inhalt anpassen (zwischen 280 und 380 px), dann die Höhe (lange Texte, mehrere Zeilen, Aktionsknopf)</summary>
         private void FitHeight()
         {
             float k = DeviceDpi / 96f;
             using (var g = CreateGraphics())
             {
+                float need;
+                using (var f = Theme.SemiboldFont(10f))
+                    need = g.MeasureString(_title, f).Width + 90 * k;
+                need = Math.Max(need, g.MeasureString(_body, Font).Width + 72 * k);
+                if (_actionText != null)
+                    using (var f = Theme.SemiboldFont(9.5f))
+                        need = Math.Max(need, 60 * k + TextRenderer.MeasureText(_actionText, f).Width + 28 * k + 16 * k);
+                Width = (int)Math.Ceiling(Math.Min(380 * k, Math.Max(280 * k, need)));
                 float h = BodyTop(g, k) + BodyHeight(g, k) + (_actionText == null ? 14 * k : 50 * k);
                 Height = Math.Max((int)(78 * k), (int)Math.Ceiling(h));
             }

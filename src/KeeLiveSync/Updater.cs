@@ -45,6 +45,26 @@ namespace KeeLiveSync
     {
         internal const string RepoUrl = "https://github.com/KeeLiveSync/KeeLiveSync";
         private const string LatestUrl = RepoUrl + "/releases/latest";
+
+        /// <summary>Laufende Version des Plugins (Major.Minor.Build)</summary>
+        internal static Version Current
+        {
+            get { var v = typeof(Updater).Assembly.GetName().Version; return new Version(v.Major, v.Minor, v.Build); }
+        }
+
+        /// <summary>Release-Seite mit den Neuerungen einer Version im Browser öffnen</summary>
+        internal static void OpenReleaseNotes(Version version)
+        {
+            string page = RepoUrl + "/releases/tag/v" + version.ToString(3);
+            try
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(page) { UseShellExecute = true });
+            }
+            catch (Exception ex)
+            {
+                Log.Warn("Neuerungen nicht geöffnet: " + ex.Message);
+            }
+        }
         private const string SumsName = "SHA256SUMS.txt";
         private const string SignatureName = "SHA256SUMS.txt.sig";
         private const string SetupName = "KeeLiveSync-Setup.exe";

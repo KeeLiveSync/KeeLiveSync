@@ -122,10 +122,10 @@ namespace KeeLiveSync
             if (_updated != null)
             {
                 var t = Toast.Show(_host.MainWindow, Text.T("KeeLiveSync wurde aktualisiert", "KeeLiveSync was updated"),
-                    Text.T("Jetzt läuft Version {0}.", "Version {0} is now running.", _updated.ToString(3)),
-                    Text.T("Neuerungen", "What's new"), Theme.Ok, 15000);
-                string page = Updater.RepoUrl + "/releases/tag/v" + _updated.ToString(3);
-                if (t != null) t.ActionClicked += () => Process.Start(new ProcessStartInfo(page) { UseShellExecute = true });
+                    Text.T("Version {0} ist installiert.", "Version {0} is installed.", _updated.ToString(3)),
+                    Text.T("Neuerungen", "What's new"), Theme.Ok);
+                var version = _updated;
+                if (t != null) t.ActionClicked += () => Updater.OpenReleaseNotes(version);
                 _updated = null;
             }
             if (!Settings.CheckForUpdates) return;

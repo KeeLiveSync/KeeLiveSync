@@ -45,6 +45,12 @@ OutputBaseFilename=KeeLiveSync-Setup-{#AppVersion}
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
+; Standardgröße wie klassische Setups (modern ist sonst größer)
+WizardSizePercent=100
+; Startseite im Stil der Abschlussseite (großes Logo links); „Installieren“ sitzt dort bzw. auf der Ordnerwahl,
+; die Seite „Bereit zur Installation“ entfällt
+DisableWelcomePage=no
+DisableReadyPage=yes
 ; Logo des Plugins (erzeugt mit tools/make-setup-images.ps1); Inno wählt je Anzeigegröße das passende Bild
 SetupIconFile=keelivesync.ico
 WizardImageFile=wizard-202x386.png,wizard-336x643.png,wizard-430x824.png
@@ -56,11 +62,41 @@ VersionInfoProductName=KeeLiveSync
 Name: "de"; MessagesFile: "compiler:Languages\German.isl"
 Name: "en"; MessagesFile: "compiler:Default.isl"
 
+[Messages]
+de.WelcomeLabel1=KeeLiveSync {#AppVersion} installieren
+de.WelcomeLabel2=Das Setup installiert KeeLiveSync {#AppVersion} als Plugin in KeePass.%n%nVerwendet ein laufendes KeePass gerade KeeLiveSync, wird es dafür kurz geschlossen. Am Ende kannst du KeePass wieder starten.
+de.ClickNext=
+de.PreparingDesc=Das Setup bereitet die Installation von KeeLiveSync vor.
+de.ApplicationsFound=KeePass verwendet KeeLiveSync gerade. Damit das Plugin ersetzt werden kann, muss KeePass geschlossen werden.
+de.ApplicationsFound2=KeePass verwendet KeeLiveSync gerade. Damit das Plugin ersetzt werden kann, muss KeePass geschlossen werden.
+de.CloseApplications=KeePass &automatisch schließen
+de.DontCloseApplications=KeePass &nicht schließen
+de.InstallingLabel=KeeLiveSync wird installiert …
+de.FinishedHeadingLabel=KeeLiveSync ist installiert
+de.FinishedLabelNoIcons=KeeLiveSync {#AppVersion} ist jetzt in KeePass installiert.
+de.FinishedLabel=KeeLiveSync {#AppVersion} ist jetzt in KeePass installiert.
+de.ClickFinish=Klicke auf „Fertigstellen“, um das Setup zu beenden.
+en.WelcomeLabel1=Install KeeLiveSync {#AppVersion}
+en.WelcomeLabel2=Setup installs KeeLiveSync {#AppVersion} as a plugin in KeePass.%n%nIf a running KeePass is using KeeLiveSync, it is closed briefly for this. At the end you can start KeePass again.
+en.ClickNext=
+en.PreparingDesc=Setup is preparing to install KeeLiveSync.
+en.ApplicationsFound=KeePass is using KeeLiveSync. KeePass has to be closed so that the plugin can be replaced.
+en.ApplicationsFound2=KeePass is using KeeLiveSync. KeePass has to be closed so that the plugin can be replaced.
+en.CloseApplications=&Close KeePass automatically
+en.DontCloseApplications=&Do not close KeePass
+en.InstallingLabel=Installing KeeLiveSync …
+en.FinishedHeadingLabel=KeeLiveSync is installed
+en.FinishedLabelNoIcons=KeeLiveSync {#AppVersion} is now installed in KeePass.
+en.FinishedLabel=KeeLiveSync {#AppVersion} is now installed in KeePass.
+en.ClickFinish=Click Finish to exit Setup.
+
 [CustomMessages]
 de.SelectKeePassDir=Wähle den Ordner, in dem KeePass Password Safe 2 liegt (dort ist KeePass.exe). Bei der portablen Version ist das der Ordner, in den du KeePass entpackt hast.
 en.SelectKeePassDir=Select the folder where KeePass Password Safe 2 is located (the folder containing KeePass.exe). For the portable version, this is the folder you extracted KeePass to.
 de.NoKeePassExe=In diesem Ordner gibt es keine KeePass.exe. Bitte wähle den KeePass-Ordner.
 en.NoKeePassExe=There is no KeePass.exe in this folder. Please select the KeePass folder.
+de.UpdateTitle=KeeLiveSync auf Version {#AppVersion} aktualisieren
+en.UpdateTitle=Update KeeLiveSync to version {#AppVersion}
 de.StartKeePass=KeePass starten
 en.StartKeePass=Start KeePass
 
@@ -164,13 +200,23 @@ end;
 procedure InitializeWizard;
 begin
   WizardForm.SelectDirLabel.Caption := CustomMessage('SelectKeePassDir');
+  if IsUpdate then WizardForm.WelcomeLabel1.Caption := CustomMessage('UpdateTitle');
 end;
 
-// Update aus dem Plugin: Ordner steht fest (/DIR). Die Seite „Bereit zur Installation“ zeigt Inno trotzdem,
-// weil sonst keine Seite vor dem Installieren käme; sie dient als Bestätigung mit dem Zielordner.
+// Update aus dem Plugin: Ordner steht fest (/DIR), die Startseite mit „Installieren“ ist die Bestätigung
 function ShouldSkipPage(PageID: Integer): Boolean;
 begin
   Result := IsUpdate and (PageID = wpSelectDir) and FileExists(AddBackslash(WizardDirValue) + 'KeePass.exe');
+end;
+
+// Beim Update folgt auf die Startseite direkt die Installation
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if IsUpdate and (CurPageID = wpWelcome) then
+    WizardForm.NextButton.Caption := SetupMessage(msgButtonInstall);
+  // „Abbrechen“ ist auf der Abschlussseite ausgeblendet: „Fertigstellen“ an den rechten Rand
+  if CurPageID = wpFinished then
+    WizardForm.NextButton.Left := WizardForm.CancelButton.Left + WizardForm.CancelButton.Width - WizardForm.NextButton.Width;
 end;
 
 // Nur in einen Ordner mit KeePass.exe installieren

@@ -142,7 +142,7 @@ namespace KeeLiveSync.UI
             var updateInfo = new Label
             {
                 AutoSize = false, Location = new Point(42, 584), Size = new Size(400, 20), ForeColor = Theme.Muted,
-                Text = Text_("Beim Start und einmal täglich, unabhängig von KeePass.", "At startup and once a day, independent of KeePass.")
+                Text = Text_("Beim Start und einmal täglich.", "At startup and once a day.")
             };
             _checkNow = new Button { Location = new Point(448, 566), Size = new Size(150, 32), Text = Text_("Jetzt suchen", "Check now") };
             Theme.Secondary(_checkNow);
@@ -169,11 +169,18 @@ namespace KeeLiveSync.UI
             var version = new Label
             {
                 AutoSize = true, Location = new Point(22, 18), ForeColor = Theme.Muted,
-                Text = "Version " + typeof(OptionsForm).Assembly.GetName().Version.ToString(3)
+                Text = "Version " + Updater.Current.ToString(3)
             };
+            var notes = new LinkLabel
+            {
+                AutoSize = true, Location = new Point(22 + TextRenderer.MeasureText(version.Text, Font).Width + 8, 18),
+                Text = Text_("Neuerungen", "What's new"), LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentLight,
+                LinkBehavior = LinkBehavior.HoverUnderline
+            };
+            notes.LinkClicked += (s, e) => Updater.OpenReleaseNotes(Updater.Current);
             var close = new Button { Location = new Point(490, 10), Size = new Size(108, 34), Text = Text_("Schließen", "Close"), DialogResult = DialogResult.OK };
             Theme.Primary(close);
-            footer.Controls.AddRange(new Control[] { version, close });
+            footer.Controls.AddRange(new Control[] { version, notes, close });
             AcceptButton = close;
             CancelButton = close;
 
