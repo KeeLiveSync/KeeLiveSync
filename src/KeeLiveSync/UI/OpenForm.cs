@@ -500,7 +500,8 @@ namespace KeeLiveSync.UI
                 else
                 {
                     ShowError(Text_("Angemeldet wurde „{0}“ statt „{1}“.", "Signed in as \"{0}\" instead of \"{1}\".", ex.Email, address));
-                    Accounts.FinishBrowser(false, _status.Text);
+                    // Browserseite nur mit der gewünschten Adresse, nicht mit Daten aus der Ausnahme
+                    Accounts.FinishBrowser(false, Text_("Für KeeLiveSync wird „{0}“ gebraucht.", "KeeLiveSync needs \"{0}\".", address));
                 }
             }
             catch (Exception ex)
@@ -520,9 +521,10 @@ namespace KeeLiveSync.UI
                     // Freigabe erteilt, deckt die angeforderten Berechtigungen aber nicht ab – nicht auf Microsofts Seite
                     // „Administratorgenehmigung erforderlich“ weiterleiten, sondern klar melden
                     Log.Warn("Freigabe erteilt, aber weiterhin keine Zustimmung: " + m);
-                    ShowError(Text_("Die Freigabe wurde erteilt, gilt aber noch nicht für KeeLiveSync. Bitte in einigen Minuten erneut anmelden.",
-                        "The approval was granted but does not apply to KeeLiveSync yet. Please sign in again in a few minutes."));
-                    Accounts.FinishBrowser(false, _status.Text);
+                    string notYet = Text_("Die Freigabe wurde erteilt, gilt aber noch nicht für KeeLiveSync. Bitte in einigen Minuten erneut anmelden.",
+                        "The approval was granted but does not apply to KeeLiveSync yet. Please sign in again in a few minutes.");
+                    ShowError(notYet);
+                    Accounts.FinishBrowser(false, notYet);
                 }
                 else if (consentMissing)
                 {

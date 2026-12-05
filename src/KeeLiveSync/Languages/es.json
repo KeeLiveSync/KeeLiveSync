@@ -109,6 +109,7 @@
   "Signing in as \"{0}\" in your browser … (Cancel stops waiting)": "Iniciando sesión como «{0}» en el navegador … (Cancelar deja de esperar)",
   "Sign-in cancelled.": "Inicio de sesión cancelado.",
   "Signed in as \"{0}\" instead of \"{1}\".": "Se inició sesión como «{0}» en lugar de «{1}».",
+  "KeeLiveSync needs \"{0}\".": "KeeLiveSync necesita «{0}».",
   "The approval was granted but does not apply to KeeLiveSync yet. Please sign in again in a few minutes.": "La aprobación se concedió, pero aún no se aplica a KeeLiveSync. Vuelve a iniciar sesión dentro de unos minutos.",
   "Sign-in failed: ": "Error al iniciar sesión: ",
   "One-time approval for your organization: please choose \"Accept\" in the browser …": "Aprobación única para tu organización: elige «Aceptar» en el navegador …",

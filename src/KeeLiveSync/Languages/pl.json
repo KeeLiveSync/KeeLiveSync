@@ -113,6 +113,7 @@
   "Signing in as \"{0}\" in your browser … (Cancel stops waiting)": "Logowanie jako „{0}” w przeglądarce … (Anuluj kończy oczekiwanie)",
   "Sign-in cancelled.": "Logowanie anulowane.",
   "Signed in as \"{0}\" instead of \"{1}\".": "Zalogowano jako „{0}” zamiast „{1}”.",
+  "KeeLiveSync needs \"{0}\".": "KeeLiveSync potrzebuje „{0}”.",
   "The approval was granted but does not apply to KeeLiveSync yet. Please sign in again in a few minutes.": "Zgoda została udzielona, ale jeszcze nie obejmuje KeeLiveSync. Zaloguj się ponownie za kilka minut.",
   "Sign-in failed: ": "Logowanie nie powiodło się: ",
   "One-time approval for your organization: please choose \"Accept\" in the browser …": "Jednorazowe zatwierdzenie dla Twojej organizacji: wybierz „Akceptuj” w przeglądarce …",
