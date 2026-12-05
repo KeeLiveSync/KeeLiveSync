@@ -3,6 +3,7 @@
   "_note": "Machine translation by the KeeLiveSync authors – corrections welcome (pull request).",
   "Sign-in declined: {0}": "Inicio de sesión rechazado: {0}",
   "Approval not granted: {0}": "Aprobación no concedida: {0}",
+  "Sign-in failed. KeePass shows the reason.": "Error al iniciar sesión. KeePass muestra el motivo.",
   "Approval not completed": "Aprobación no completada",
   "Sign-in not completed": "Inicio de sesión no completado",
   "Approved": "Aprobado",

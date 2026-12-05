@@ -80,7 +80,7 @@ namespace KeeLiveSync.UI
                 catch (Exception ex)
                 {
                     Log.Error("Anmeldung fehlgeschlagen", ex);
-                    Accounts.FinishBrowser(false, ex.Message);
+                    Accounts.FinishBrowserFailed();
                     if (!IsDisposed) MessageBox.Show(this, ex.Message, "KeeLiveSync", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 }
                 if (IsDisposed) return;

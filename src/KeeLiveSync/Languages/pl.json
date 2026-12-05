@@ -3,6 +3,7 @@
   "_note": "Machine translation by the KeeLiveSync authors – corrections welcome (pull request).",
   "Sign-in declined: {0}": "Logowanie odrzucone: {0}",
   "Approval not granted: {0}": "Nie udzielono zgody: {0}",
+  "Sign-in failed. KeePass shows the reason.": "Logowanie nie powiodło się. KeePass pokazuje przyczynę.",
   "Approval not completed": "Zatwierdzanie nie zostało ukończone",
   "Sign-in not completed": "Logowanie nie zostało ukończone",
   "Approved": "Zatwierdzono",

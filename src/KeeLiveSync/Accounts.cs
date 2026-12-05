@@ -382,6 +382,12 @@ namespace KeeLiveSync
         }
 
         /// <summary>Wartenden Browser-Tab mit der Abschlussseite beantworten (Erfolg oder Fehlermeldung)</summary>
+        /// <summary>Browser-Tab nach einem unerwarteten Fehler beantworten: ohne Fehlertext, die Einzelheiten zeigt KeePass</summary>
+        internal static void FinishBrowserFailed()
+        {
+            FinishBrowser(false, Text.T("Die Anmeldung ist fehlgeschlagen. Den Grund zeigt KeePass an.", "Sign-in failed. KeePass shows the reason."));
+        }
+
         internal static void FinishBrowser(bool ok, string error)
         {
             lock (BrowserSync)

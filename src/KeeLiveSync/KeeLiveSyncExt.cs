@@ -297,7 +297,7 @@ namespace KeeLiveSync
             catch (Exception ex)
             {
                 Log.Error("Erneute Anmeldung fehlgeschlagen", ex);
-                Accounts.FinishBrowser(false, ex.Message);
+                Accounts.FinishBrowserFailed();
             }
             finally
             {

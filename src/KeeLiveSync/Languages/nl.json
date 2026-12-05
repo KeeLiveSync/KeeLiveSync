@@ -3,6 +3,7 @@
   "_note": "Machine translation by the KeeLiveSync authors – corrections welcome (pull request).",
   "Sign-in declined: {0}": "Aanmelden geweigerd: {0}",
   "Approval not granted: {0}": "Goedkeuring niet verleend: {0}",
+  "Sign-in failed. KeePass shows the reason.": "Aanmelden mislukt. KeePass toont de reden.",
   "Approval not completed": "Goedkeuring niet voltooid",
   "Sign-in not completed": "Aanmelden niet voltooid",
   "Approved": "Goedgekeurd",

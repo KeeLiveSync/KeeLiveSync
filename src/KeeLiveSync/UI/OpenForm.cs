@@ -540,7 +540,7 @@ namespace KeeLiveSync.UI
                 {
                     Log.Error("Anmeldung fehlgeschlagen", ex);
                     ShowError(Text_("Anmeldung fehlgeschlagen: ", "Sign-in failed: ") + m);
-                    Accounts.FinishBrowser(false, m);
+                    Accounts.FinishBrowserFailed();
                 }
             }
             finally
@@ -590,7 +590,7 @@ namespace KeeLiveSync.UI
             {
                 Log.Error("Administratorzustimmung fehlgeschlagen", ex);
                 ShowError(ex.Message);
-                Accounts.FinishBrowser(false, ex.Message);
+                Accounts.FinishBrowserFailed();
             }
             finally
             {
