@@ -1,7 +1,8 @@
 ﻿<#
 Erzeugt Screenshots der KeeLiveSync-Dialoge mit Beispieldaten (keine echten Konten oder Datenbanken).
 Die Dialoge werden außerhalb des Bildschirms geöffnet, mit Beispielinhalten gefüllt und als PNG gespeichert.
-Aufruf (STA nötig): powershell -STA -File tools\screenshots.ps1 [-Culture en-US] [-Out docs\screenshots]
+Aufruf (STA nötig): powershell -STA -File tools\screenshots.ps1 [-Culture en-US|de-DE] [-Out docs\screenshots]
+Die Bilder landen in <Out>\<Sprache> (en, de).
 #>
 param(
     [string]$Culture = "en-US",
@@ -15,6 +16,7 @@ $null = [Reflection.Assembly]::LoadFrom((Join-Path $KeePassDir "KeePass.exe"))
 $asm = [Reflection.Assembly]::LoadFrom((Resolve-Path $Dll))
 [Threading.Thread]::CurrentThread.CurrentUICulture = $Culture
 [Threading.Thread]::CurrentThread.CurrentCulture = $Culture
+$Out = Join-Path $Out ([Globalization.CultureInfo]::GetCultureInfo($Culture).TwoLetterISOLanguageName)
 New-Item -ItemType Directory -Force $Out | Out-Null
 $F = [Reflection.BindingFlags]"Instance,Static,NonPublic,Public"
 
@@ -97,7 +99,7 @@ $list.Items[2].Selected = $true
 (Get-Field $open "_status").Text = Plural 2 "{0} Datenbank in diesem Ordner" "{0} Datenbanken in diesem Ordner" "{0} database in this folder" "{0} databases in this folder"
 Save-Form $open "open-onedrive.png"
 
-# 2) Öffnen-Dialog: Freigabelink (Texte mit „“ in einfachen Anführungszeichen – PowerShell wertet „ und “ als Anführungszeichen)
+# 2) Öffnen-Dialog: Freigabelink (PowerShell wertet „ und “ als Anführungszeichen, deshalb “ als [char]0x201C)
 $open.GetType().GetMethod("ShowPage", $F).Invoke($open, @($false))
 $shared = New-Item-Drive "Family.kdbx" $false 48211 5 "Sam Morgan" "Sam Morgan" 0
 $open.GetType().GetMethod("ShowLinkChip", $F).Invoke($open, @("https://1drv.ms/u/c/0a1b2c3d4e5f6a7b/EXAMPLEexampleEXAMPLE", $shared))
@@ -105,8 +107,22 @@ $open.GetType().GetMethod("ShowLinkChip", $F).Invoke($open, @("https://1drv.ms/u
 (Get-Field $open "_linkCardInfo").Text = (T "geteilt von Sam Morgan" "shared by Sam Morgan") + "  ·  " + (T "geändert " "modified ") + (Ago $shared.Modified) + "  ·  47.1 KB"
 (Get-Field $open "_linkCard").Visible = $true
 (Get-Field $open "_open").Enabled = $true
-(Get-Field $open "_status").Text = T 'Gefunden – mit „Öffnen“ verknüpfen.' 'Found – press "Open" to link it.'
+(Get-Field $open "_status").Text = T ('Gefunden – mit „Öffnen' + [char]0x201C + ' verknüpfen.') 'Found – press "Open" to link it.'
 Save-Form $open "open-shared-link.png"
+$open.Close()
+
+# 2b) Freigabelink aus dem OneDrive einer Organisation mit privatem Konto: Gast-Anmeldung
+$open = $asm.GetType("KeeLiveSync.UI.OpenForm").GetConstructors($F)[0].Invoke(@($engine))
+Show-Offscreen $open
+Set-DemoAccount $open
+$open.GetType().GetMethod("ShowPage", $F).Invoke($open, @($false))
+(Get-Field $open "_linkBox").Text = "https://contoso-my.sharepoint.com/:f:/g/personal/team_contoso_example/EXAMPLEexample"
+$msg = (T ('Dieser Link gehört zu einem OneDrive einer Organisation (Microsoft 365). Mit dem privaten Konto „{0}' + [char]0x201C + ' lässt er sich nur als Gast dieser Organisation öffnen.') 'This link belongs to an organization''s OneDrive (Microsoft 365). With the personal account "{0}" it can only be opened as a guest of that organization.').Replace("{0}", "alex.morgan@example.com")
+$open.GetType().GetMethod("ShowError", $F).Invoke($open, @($msg))
+$guestBtn = Get-Field $open "_linkGuest"
+$guestBtn.Text = (T "Als Gast bei {0} anmelden" "Sign in as a guest at {0}").Replace("{0}", "Contoso")
+$guestBtn.Visible = $true; $guestBtn.BringToFront()
+Save-Form $open "open-guest.png"
 $open.Close()
 
 # 3) Optionen
@@ -116,11 +132,12 @@ $acc = Get-Field $opt "_accounts"
 $acc.Items.Clear(); $acc.SmallImageList.Images.Clear()
 $acc.SmallImageList.Images.Add("demo", (Avatar "AM" $acc.SmallImageList.ImageSize.Width))
 [void]$acc.Items.Add((New-Object Windows.Forms.ListViewItem("Alex Morgan  ·  alex.morgan@example.com", "demo")))
+[void]$acc.Items.Add((New-Object Windows.Forms.ListViewItem(("Alex Morgan  ·  " + (T "{0} · Gast bei {1}" "{0} · guest at {1}").Replace("{0}", "alex.morgan@example.com").Replace("{1}", "Contoso")), "demo")))
 $links = Get-Field $opt "_links"
 $links.Items.Clear()
-foreach ($row in @(@("Family.kdbx", 1, (T "geöffnet" "open")), @("Home office.kdbx", 180, ""))) {
+foreach ($row in @(@("Family.kdbx", 1, (T "geöffnet" "open"), "alex.morgan@example.com"), @("Team.kdbx", 25, "", (T "{0} · Gast bei {1}" "{0} · guest at {1}").Replace("{0}", "alex.morgan@example.com").Replace("{1}", "Contoso")), @("Home office.kdbx", 180, "", "alex.morgan@example.com"))) {
     $lvi = New-Object Windows.Forms.ListViewItem($row[0])
-    [void]$lvi.SubItems.Add("alex.morgan@example.com")
+    [void]$lvi.SubItems.Add($row[3])
     [void]$lvi.SubItems.Add((Ago ([DateTime]::Now.AddMinutes(-$row[1]))))
     [void]$lvi.SubItems.Add($row[2])
     [void]$links.Items.Add($lvi)
@@ -148,7 +165,7 @@ $strip.Items.Add($ready) | Out-Null
 $state = [Enum]::Parse($asm.GetType("KeeLiveSync.SyncState"), "Synced")
 $color = $Theme.GetMethod("StateColor", $F).Invoke($null, @($state, $true))
 $icon = $Theme.GetMethod("StatusIcon", $F).Invoke($null, @([int]16, $color, $false))
-$badge = New-Object Windows.Forms.ToolStripStatusLabel((T "Live · synchron" "Live · in sync"), $icon)
+$badge = New-Object Windows.Forms.ToolStripStatusLabel(((T "Live · synchron" "Live · in sync") + "  ▾"), $icon)
 $strip.Items.Add($badge) | Out-Null
 $host2.Controls.Add($strip)
 Show-Offscreen $host2
@@ -157,3 +174,31 @@ $strip.DrawToBitmap($bmp, (New-Object Drawing.Rectangle 0, 0, $strip.Width, $str
 $bmp.Save((Join-Path $Out "status-bar.png"), [Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()
 "gespeichert: " + (Join-Path $Out "status-bar.png")
 $host2.Close()
+
+# 5) Menü der Statusanzeige mit neuer Version
+$host3 = New-Object Windows.Forms.Form
+$host3.Size = New-Object Drawing.Size 400, 300
+Show-Offscreen $host3
+$menu = New-Object Windows.Forms.ContextMenuStrip
+$bold = $Theme.GetMethod("SemiboldFont", $F).Invoke($null, @([single]9))
+$it = $menu.Items.Add((T "Auf Version {0} aktualisieren …" "Update to version {0} …").Replace("{0}", "0.6.0")); $it.Font = $bold
+[void]$menu.Items.Add((T "Neuerungen in Version {0}" "What's new in version {0}").Replace("{0}", "0.6.0"))
+[void]$menu.Items.Add((New-Object Windows.Forms.ToolStripSeparator))
+[void]$menu.Items.Add((T "Jetzt abgleichen" "Sync now"))
+[void]$menu.Items.Add((T "Letzte Änderungen" "Recent changes"))
+[void]$menu.Items.Add((T "Protokoll öffnen" "Open log"))
+[void]$menu.Items.Add((New-Object Windows.Forms.ToolStripSeparator))
+[void]$menu.Items.Add((T "Aus der Cloud öffnen …" "Open from the cloud …"))
+[void]$menu.Items.Add((T "KeeLiveSync-Optionen …" "KeeLiveSync options …"))
+$menu.Show((New-Object Drawing.Point -5000, -5000)); Pump 300
+$bmp = New-Object Drawing.Bitmap $menu.Width, $menu.Height
+$menu.DrawToBitmap($bmp, (New-Object Drawing.Rectangle 0, 0, $menu.Width, $menu.Height))
+$bmp.Save((Join-Path $Out "status-menu.png"), [Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()
+"gespeichert: " + (Join-Path $Out "status-menu.png")
+$menu.Close()
+
+# 6) Einblendung nach einem Update
+$toast = ($asm.GetType("KeeLiveSync.UI.Toast").GetMethods($F) | Where-Object { $_.Name -eq "Show" -and $_.IsStatic -and $_.GetParameters().Count -eq 6 }).Invoke($null, [object[]]@($host3.PSObject.BaseObject, (T "KeeLiveSync wurde aktualisiert" "KeeLiveSync was updated"), (T "Version {0} ist installiert." "Version {0} is installed.").Replace("{0}", "0.6.0"), (T "Neuerungen" "What's new"), $Theme.GetField("Ok", $F).GetValue($null), [int]0))
+Pump 300
+Save-Form $toast "update-notice.png"
+$toast.Close(); $host3.Close()
