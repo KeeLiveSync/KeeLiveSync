@@ -66,6 +66,10 @@ Name: "en"; MessagesFile: "compiler:Default.isl"
 de.WelcomeLabel1=KeeLiveSync {#AppVersion} installieren
 de.WelcomeLabel2=Das Setup installiert KeeLiveSync {#AppVersion} als Plugin in KeePass.%n%nVerwendet ein laufendes KeePass gerade KeeLiveSync, wird es dafür kurz geschlossen. Am Ende kannst du KeePass wieder starten.
 de.ClickNext=
+de.WizardSelectDir=KeePass-Ordner auswählen
+de.SelectDirDesc=In welchem Ordner ist KeePass installiert?
+de.SelectDirLabel3=KeeLiveSync wird im Plugin-Ordner von KeePass installiert.
+de.SelectDirBrowseLabel=Der Ordner deines KeePass ist bereits eingetragen. Verwendest du ein anderes, zum Beispiel eine portable Version, wähle über „Durchsuchen“ den Ordner mit KeePass.exe.
 de.PreparingDesc=Das Setup bereitet die Installation von KeeLiveSync vor.
 de.ApplicationsFound=KeePass verwendet KeeLiveSync gerade. Damit das Plugin ersetzt werden kann, muss KeePass geschlossen werden.
 de.ApplicationsFound2=KeePass verwendet KeeLiveSync gerade. Damit das Plugin ersetzt werden kann, muss KeePass geschlossen werden.
@@ -79,6 +83,10 @@ de.ClickFinish=Klicke auf „Fertigstellen“, um das Setup zu beenden.
 en.WelcomeLabel1=Install KeeLiveSync {#AppVersion}
 en.WelcomeLabel2=Setup installs KeeLiveSync {#AppVersion} as a plugin in KeePass.%n%nIf a running KeePass is using KeeLiveSync, it is closed briefly for this. At the end you can start KeePass again.
 en.ClickNext=
+en.WizardSelectDir=Select the KeePass folder
+en.SelectDirDesc=Where is KeePass installed?
+en.SelectDirLabel3=KeeLiveSync is installed into the plugin folder of KeePass.
+en.SelectDirBrowseLabel=The folder of your KeePass is already filled in. If you use a different one, for example a portable version, click Browse and select the folder containing KeePass.exe.
 en.PreparingDesc=Setup is preparing to install KeeLiveSync.
 en.ApplicationsFound=KeePass is using KeeLiveSync. KeePass has to be closed so that the plugin can be replaced.
 en.ApplicationsFound2=KeePass is using KeeLiveSync. KeePass has to be closed so that the plugin can be replaced.
@@ -91,8 +99,8 @@ en.FinishedLabel=KeeLiveSync {#AppVersion} is now installed in KeePass.
 en.ClickFinish=Click Finish to exit Setup.
 
 [CustomMessages]
-de.SelectKeePassDir=Wähle den Ordner, in dem KeePass Password Safe 2 liegt (dort ist KeePass.exe). Bei der portablen Version ist das der Ordner, in den du KeePass entpackt hast.
-en.SelectKeePassDir=Select the folder where KeePass Password Safe 2 is located (the folder containing KeePass.exe). For the portable version, this is the folder you extracted KeePass to.
+de.TargetFolder=Zielordner:%n%1
+en.TargetFolder=Target folder:%n%1
 de.NoKeePassExe=In diesem Ordner gibt es keine KeePass.exe. Bitte wähle den KeePass-Ordner.
 en.NoKeePassExe=There is no KeePass.exe in this folder. Please select the KeePass folder.
 de.UpdateTitle=KeeLiveSync auf Version {#AppVersion} aktualisieren
@@ -109,6 +117,7 @@ Filename: "{app}\KeePass.exe"; Description: "{cm:StartKeePass}"; Flags: postinst
 [Code]
 var
   FoundPluginDir: String;
+  TargetLabel: TNewStaticText;
 
 function IsUpdate: Boolean;
 var
@@ -185,22 +194,44 @@ begin
   end;
 end;
 
-// Zielordner der DLL: dort, wo KeeLiveSync schon liegt, sonst direkt in Plugins
+// Zielordner der DLL im KeePass-Ordner KeePassDir: dort, wo KeeLiveSync schon liegt, sonst direkt in Plugins
+function PluginDirIn(KeePassDir: String): String;
+begin
+  Result := FindPlugin(AddBackslash(KeePassDir) + 'Plugins', 2);
+  if Result = '' then Result := AddBackslash(KeePassDir) + 'Plugins';
+end;
+
+// Zielordner der DLL bei der Installation ({app} steht dann fest)
 function PluginDir(Param: String): String;
 begin
   if FoundPluginDir = '' then
   begin
-    FoundPluginDir := FindPlugin(ExpandConstant('{app}\Plugins'), 2);
-    if FoundPluginDir = '' then FoundPluginDir := ExpandConstant('{app}\Plugins');
+    FoundPluginDir := PluginDirIn(ExpandConstant('{app}'));
     Log('Plugin-Ordner: ' + FoundPluginDir);
   end;
   Result := FoundPluginDir;
 end;
 
+// Unter dem Ordnerfeld steht, wohin die DLL genau kommt; folgt jeder Änderung des Felds
+procedure UpdateTargetLabel(Sender: TObject);
+begin
+  TargetLabel.Caption := FmtMessage(CustomMessage('TargetFolder'), [PluginDirIn(WizardForm.DirEdit.Text)]);
+end;
+
 procedure InitializeWizard;
 begin
-  WizardForm.SelectDirLabel.Caption := CustomMessage('SelectKeePassDir');
   if IsUpdate then WizardForm.WelcomeLabel1.Caption := CustomMessage('UpdateTitle');
+  TargetLabel := TNewStaticText.Create(WizardForm);
+  TargetLabel.Parent := WizardForm.SelectDirPage;
+  TargetLabel.Left := WizardForm.DirEdit.Left;
+  TargetLabel.Top := WizardForm.DirEdit.Top + WizardForm.DirEdit.Height + ScaleY(8);
+  TargetLabel.Width := WizardForm.DirBrowseButton.Left + WizardForm.DirBrowseButton.Width - WizardForm.DirEdit.Left;
+  TargetLabel.AutoSize := False;
+  TargetLabel.WordWrap := True;
+  TargetLabel.Height := ScaleY(30);
+  TargetLabel.Font.Color := clGrayText;
+  WizardForm.DirEdit.OnChange := @UpdateTargetLabel;
+  UpdateTargetLabel(nil);
 end;
 
 // Update aus dem Plugin: Ordner steht fest (/DIR), die Startseite mit „Installieren“ ist die Bestätigung
@@ -209,10 +240,13 @@ begin
   Result := IsUpdate and (PageID = wpSelectDir) and FileExists(AddBackslash(WizardDirValue) + 'KeePass.exe');
 end;
 
-// Beim Update folgt auf die Startseite direkt die Installation
+// Beim Update folgt auf die Startseite direkt die Installation, sonst auf die Ordnerwahl
 procedure CurPageChanged(CurPageID: Integer);
 begin
   if IsUpdate and (CurPageID = wpWelcome) then
+    WizardForm.NextButton.Caption := SetupMessage(msgButtonInstall);
+  // Ohne Seite „Bereit zur Installation“ startet die Ordnerwahl die Installation
+  if CurPageID = wpSelectDir then
     WizardForm.NextButton.Caption := SetupMessage(msgButtonInstall);
   // „Abbrechen“ ist auf der Abschlussseite ausgeblendet: „Fertigstellen“ an den rechten Rand
   if CurPageID = wpFinished then
