@@ -45,8 +45,10 @@ OutputBaseFilename=KeeLiveSync-Setup-{#AppVersion}
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
-; Logo des Plugins (erzeugt mit tools/make-icon.ps1)
+; Logo des Plugins (erzeugt mit tools/make-setup-images.ps1); Inno wählt je Anzeigegröße das passende Bild
 SetupIconFile=keelivesync.ico
+WizardImageFile=wizard-202x386.png,wizard-336x643.png,wizard-430x824.png
+WizardSmallImageFile=wizard-small-58.png,wizard-small-97.png,wizard-small-124.png
 VersionInfoVersion={#AppVersion}
 VersionInfoProductName=KeeLiveSync
 
