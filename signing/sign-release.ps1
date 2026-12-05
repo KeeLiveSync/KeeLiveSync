@@ -50,7 +50,8 @@ try {
     if ($listed["KeeLiveSync-Setup.exe"] -ne $listed[$setup]) { throw "KeeLiveSync-Setup.exe unterscheidet sich von $setup" }
     $otherSetups = $listed.Keys | Where-Object { $_ -like "KeeLiveSync-Setup-*.exe" -and $_ -ne $setup }
     if ($otherSetups) { throw "Mehrere versionierte Setups gelistet: $($otherSetups -join ', ')" }
-    $setupVersion = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $tmp $setup)).FileVersion
+    # Inno Setup füllt die Versionsangabe mit Leerzeichen auf
+    $setupVersion = ([Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $tmp $setup)).FileVersion).Trim()
     if (-not ($setupVersion -eq $version -or $setupVersion -eq "$version.0")) { throw "$setup hat Version $setupVersion, Tag ist $version" }
     $dllVersion = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $tmp "KeeLiveSync.dll")).FileVersion
     if (-not ($dllVersion -eq $version -or $dllVersion -eq "$version.0")) { throw "KeeLiveSync.dll hat Version $dllVersion, Tag ist $version" }
