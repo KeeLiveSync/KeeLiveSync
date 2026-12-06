@@ -5,6 +5,11 @@ Deutsche Fassung von [CHANGELOG.md](CHANGELOG.md), ab Version 0.5.1. Jede Versio
 
 ## [Unreleased]
 
+### Geändert
+- Setup: schließt nur das KeePass des gewählten Ordners in der aktuellen Windows-Sitzung (wie Datei → Beenden);
+  andere KeePass-Instanzen, etwa ein portables, laufen weiter. „KeePass starten“ gibt es am Ende nur, wenn das
+  Setup KeePass selbst geschlossen hat.
+
 ## [0.6.0] – 2026-12-06
 
 ### Neu

@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Setup: closes only the KeePass of the selected folder in the current Windows session (like File → Exit);
+  other KeePass instances, for example a portable one, keep running. "Start KeePass" is offered at the end only if
+  Setup closed KeePass itself.
+
 ## [0.6.0] – 2026-12-06
 
 ### Added

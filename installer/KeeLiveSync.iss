@@ -2,8 +2,8 @@
 ; Baut die Release-Action: iscc /DAppVersion=1.2.3 /DSourceDir=..\release\KeeLiveSync installer\KeeLiveSync.iss
 ; Kopiert KeeLiveSync.dll in den Plugins-Ordner von KeePass (installiert oder portabel); eine vorhandene
 ; KeeLiveSync.dll unter Plugins\ wird an ihrem Ort ersetzt. Läuft KeePass aus diesem Ordner, bietet das Setup an, es
-; zu schließen (Restart Manager: nur Prozesse mit dieser KeePass.exe oder dieser DLL, keine KeePass-Instanzen aus
-; anderen Ordnern), und am Ende, KeePass wieder zu starten.
+; zu schließen (nur KeePass mit dieser KeePass.exe in dieser Windows-Sitzung, keine KeePass-Instanzen aus anderen
+; Ordnern), und am Ende, KeePass wieder zu starten, wenn das Setup es beendet hat.
 ; Kein Deinstallationsprogramm, kein Eintrag unter "Apps"/"Programme und Features": entfernt wird das Plugin
 ; wie jedes KeePass-Plugin durch Löschen der DLL.
 ; Aufruf aus dem Plugin (Update): /SP- /KLSUPDATE /LANG=de|en /DIR="<KeePass-Ordner>" /CURRENTUSER|/ALLUSERS
@@ -111,13 +111,14 @@ en.StartKeePass=Start KeePass
 Source: "{#SourceDir}\KeeLiveSync.dll"; DestDir: "{code:PluginDir}"; Flags: ignoreversion
 
 [Run]
-Filename: "{app}\KeePass.exe"; Description: "{cm:StartKeePass}"; Flags: postinstall nowait runasoriginaluser
+Filename: "{app}\KeePass.exe"; Description: "{cm:StartKeePass}"; Flags: postinstall nowait runasoriginaluser; Check: KeePassWasRunning
 
 [Code]
 var
   FoundPluginDir: String;
   TargetLabel: TNewStaticText;
   ClosePage: TInputOptionWizardPage;
+  KeePassClosed: Boolean;
 
 function IsUpdate: Boolean;
 var
@@ -271,12 +272,60 @@ begin
   ClosePage.SelectedValueIndex := 0;
 end;
 
-// KeePass dieser Sitzung selbst beenden (KeePass.exe -exit-all, wie Datei → Beenden). Die Anwendungserkennung des
-// Setups schließt nichts, sobald ein KeePass in einer anderen Windows-Sitzung läuft (z. B. eines anderen Benutzers).
+function RegisterWindowMessage(Name: String): Cardinal; external 'RegisterWindowMessageW@user32.dll stdcall';
+function GetDesktopWindow: HWND; external 'GetDesktopWindow@user32.dll stdcall';
+function GetWindow(Wnd: HWND; Cmd: Cardinal): HWND; external 'GetWindow@user32.dll stdcall';
+function GetWindowThreadProcessId(Wnd: HWND; var ProcessId: Cardinal): Cardinal; external 'GetWindowThreadProcessId@user32.dll stdcall';
+function PostMessageW(Wnd: HWND; Msg: Cardinal; WParam, LParam: Longint): Boolean; external 'PostMessageW@user32.dll stdcall';
+
+// Wie KeePass.exe -exit-all (registrierte Fensternachricht, wParam AppMessage.Exit = 2 → Datei → Beenden), aber nur an
+// die Fenster der KeePass-Prozesse mit genau diesem Pfad in dieser Sitzung. -exit-all sendet an alle Fenster und
+// beendet jedes KeePass der Sitzung, auch ein portables aus einem anderen Ordner. Gleicher Ablauf wie im KeePassFerry-Setup.
+function SendKeePassExit(Exe: String): Integer;
+var
+  Session, Pid: Cardinal;
+  Locator, Service, Found: Variant;
+  Pids: TArrayOfString;
+  Msg: Cardinal;
+  Wnd: HWND;
+  I: Integer;
+begin
+  Result := 0;
+  if not ProcessIdToSessionId(GetCurrentProcessId, Session) then Exit;
+  try
+    Locator := CreateOleObject('WbemScripting.SWbemLocator');
+    Service := Locator.ConnectServer('.', 'root\CIMV2');
+    Found := Service.ExecQuery('SELECT ProcessId, SessionId, ExecutablePath FROM Win32_Process WHERE Name = ''KeePass.exe''');
+    for I := 0 to Found.Count - 1 do
+      if (Found.ItemIndex(I).SessionId = Session) and not VarIsNull(Found.ItemIndex(I).ExecutablePath) then
+        if CompareText(Found.ItemIndex(I).ExecutablePath, Exe) = 0 then
+        begin
+          SetArrayLength(Pids, GetArrayLength(Pids) + 1);
+          Pids[GetArrayLength(Pids) - 1] := IntToStr(Found.ItemIndex(I).ProcessId);
+        end;
+  except
+    Log('Prozessliste nicht lesbar: ' + GetExceptionMessage);
+    Exit;
+  end;
+  Msg := RegisterWindowMessage('EB2FE38E1A6A4A138CF561442F1CF25A');
+  Wnd := GetWindow(GetDesktopWindow, 5); // GW_CHILD: erstes Fenster oberster Ebene
+  while Wnd <> 0 do
+  begin
+    Pid := 0;
+    GetWindowThreadProcessId(Wnd, Pid);
+    for I := 0 to GetArrayLength(Pids) - 1 do
+      if (IntToStr(Pid) = Pids[I]) and PostMessageW(Wnd, Msg, 2, 0) then Result := Result + 1;
+    Wnd := GetWindow(Wnd, 2); // GW_HWNDNEXT
+  end;
+  Log('Beenden-Nachricht an ' + IntToStr(Result) + ' Fenster von ' + IntToStr(GetArrayLength(Pids)) + ' KeePass-Prozess(en) gesendet');
+end;
+
+// KeePass dieser Sitzung selbst beenden (wie Datei → Beenden, KeePass fragt bei ungespeicherten Änderungen). Die
+// Anwendungserkennung des Setups schließt nichts, sobald ein KeePass in einer anderen Windows-Sitzung läuft.
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Exe: String;
-  Code, Waited: Integer;
+  Waited: Integer;
 begin
   Result := '';
   Exe := ExpandConstant('{app}\KeePass.exe');
@@ -287,8 +336,7 @@ begin
     Exit;
   end;
   Log('KeePass läuft, wird beendet');
-  if not ExecAsOriginalUser(Exe, '-exit-all', '', SW_HIDE, ewWaitUntilTerminated, Code) then
-    Log('KeePass -exit-all nicht gestartet: ' + SysErrorMessage(Code));
+  SendKeePassExit(Exe);
   Waited := 0;
   while KeePassRunningHere(Exe) and (Waited < 30000) do
   begin
@@ -296,7 +344,17 @@ begin
     Waited := Waited + 500;
   end;
   if KeePassRunningHere(Exe) then Result := CustomMessage('KeePassStillOpen')
-  else Log('KeePass beendet');
+  else
+  begin
+    Log('KeePass beendet');
+    KeePassClosed := True;
+  end;
+end;
+
+// „KeePass starten“ am Ende nur, wenn das Setup KeePass selbst beendet hat
+function KeePassWasRunning: Boolean;
+begin
+  Result := KeePassClosed;
 end;
 
 // Plugin-Datei, die ein KeePass in einer anderen Windows-Sitzung noch geladen hat (das Setup kann es dort nicht
