@@ -176,5 +176,6 @@ namespace KeeLiveSync.UI
             menu.Items.Add(Text.T("Protokoll öffnen", "Open log"), null, (o, e) => OptionsForm.OpenLogFolder());
             menu.Items.Add(new ToolStripSeparator());
         }
+
     }
 }

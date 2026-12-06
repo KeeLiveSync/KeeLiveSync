@@ -35,11 +35,9 @@ CreateUninstallRegKey=no
 ; Programme-Ordner braucht Administratorrechte; das Plugin gibt /CURRENTUSER mit, wenn der Ordner beschreibbar ist
 PrivilegesRequired=admin
 PrivilegesRequiredOverridesAllowed=commandline
-; Seite „Anwendungen automatisch schließen“, wenn KeePass aus dem gewählten Ordner läuft (KeePass.exe zusätzlich
-; in RegisterExtraCloseApplicationsResources, damit es auch bei der ersten Installation erkannt wird)
-CloseApplications=yes
-CloseApplicationsFilter=*.dll
-; KeePass meldet sich nicht beim Restart Manager an; den Neustart übernimmt [Run]
+; KeePass schließt die eigene Seite „KeePass schließen“ (ClosePage); die Anwendungserkennung des Setups schließt
+; nichts, sobald ein KeePass in einer anderen Windows-Sitzung läuft. Den Neustart übernimmt [Run].
+CloseApplications=no
 RestartApplications=no
 OutputDir=..\release
 OutputBaseFilename=KeeLiveSync-Setup
@@ -72,10 +70,6 @@ de.SelectDirDesc=In welchem Ordner ist KeePass installiert?
 de.SelectDirLabel3=KeeLiveSync wird im Plugin-Ordner von KeePass installiert.
 de.SelectDirBrowseLabel=Der Ordner deines KeePass ist bereits eingetragen. Verwendest du ein anderes, zum Beispiel eine portable Version, wähle über „Durchsuchen“ den Ordner mit KeePass.exe.
 de.PreparingDesc=Das Setup bereitet die Installation von KeeLiveSync vor.
-de.ApplicationsFound=KeePass ist geöffnet. Damit KeeLiveSync installiert werden kann, muss KeePass geschlossen werden.
-de.ApplicationsFound2=KeePass ist geöffnet. Damit KeeLiveSync installiert werden kann, muss KeePass geschlossen werden.
-de.CloseApplications=KeePass &automatisch schließen
-de.DontCloseApplications=KeePass &nicht schließen
 de.InstallingLabel=KeeLiveSync wird installiert …
 de.FinishedHeadingLabel=KeeLiveSync ist installiert
 de.FinishedLabelNoIcons=KeeLiveSync {#AppVersion} ist jetzt in KeePass installiert.
@@ -89,10 +83,6 @@ en.SelectDirDesc=Where is KeePass installed?
 en.SelectDirLabel3=KeeLiveSync is installed into the plugin folder of KeePass.
 en.SelectDirBrowseLabel=The folder of your KeePass is already filled in. If you use a different one, for example a portable version, click Browse and select the folder containing KeePass.exe.
 en.PreparingDesc=Setup is preparing to install KeeLiveSync.
-en.ApplicationsFound=KeePass is open. KeePass has to be closed so that KeeLiveSync can be installed.
-en.ApplicationsFound2=KeePass is open. KeePass has to be closed so that KeeLiveSync can be installed.
-en.CloseApplications=&Close KeePass automatically
-en.DontCloseApplications=&Do not close KeePass
 en.InstallingLabel=Installing KeeLiveSync …
 en.FinishedHeadingLabel=KeeLiveSync is installed
 en.FinishedLabelNoIcons=KeeLiveSync {#AppVersion} is now installed in KeePass.
@@ -106,6 +96,14 @@ de.NoKeePassExe=In diesem Ordner gibt es keine KeePass.exe. Bitte wähle den Kee
 en.NoKeePassExe=There is no KeePass.exe in this folder. Please select the KeePass folder.
 de.UpdateTitle=KeeLiveSync auf Version {#AppVersion} aktualisieren
 en.UpdateTitle=Update KeeLiveSync to version {#AppVersion}
+de.KeePassOpen=KeePass ist geöffnet. Damit KeePass die neue Version von KeeLiveSync lädt, muss es geschlossen werden (wie Datei → Beenden). Am Ende kannst du KeePass wieder starten.
+en.KeePassOpen=KeePass is open. It has to be closed so that it loads the new version of KeeLiveSync (like File → Exit). At the end you can start KeePass again.
+de.KeePassClose=KeePass automatisch schließen
+en.KeePassClose=Close KeePass automatically
+de.KeePassKeep=KeePass nicht schließen (die neue Version gilt ab dem nächsten Start von KeePass)
+en.KeePassKeep=Do not close KeePass (the new version applies from the next start of KeePass)
+de.KeePassStillOpen=KeePass ließ sich nicht schließen. Bitte beende KeePass (Datei → Beenden) und klicke auf „Zurück“ und erneut auf „Installieren“.
+en.KeePassStillOpen=KeePass could not be closed. Please exit KeePass (File → Exit), then click Back and Install again.
 de.StartKeePass=KeePass starten
 en.StartKeePass=Start KeePass
 
@@ -119,6 +117,7 @@ Filename: "{app}\KeePass.exe"; Description: "{cm:StartKeePass}"; Flags: postinst
 var
   FoundPluginDir: String;
   TargetLabel: TNewStaticText;
+  ClosePage: TInputOptionWizardPage;
 
 function IsUpdate: Boolean;
 var
@@ -219,6 +218,37 @@ begin
   TargetLabel.Caption := FmtMessage(CustomMessage('TargetFolder'), [PluginDirIn(WizardForm.DirEdit.Text)]);
 end;
 
+// Sitzung des Setups, für den Vergleich mit laufenden KeePass-Prozessen
+function GetCurrentProcessId: Cardinal; external 'GetCurrentProcessId@kernel32.dll stdcall';
+function ProcessIdToSessionId(ProcessId: Cardinal; var SessionId: Cardinal): Boolean; external 'ProcessIdToSessionId@kernel32.dll stdcall';
+
+// Läuft dieses KeePass (Exe) in dieser Windows-Sitzung?
+function KeePassRunningHere(Exe: String): Boolean;
+var
+  Session: Cardinal;
+  Locator, Service, Found: Variant;
+  I: Integer;
+begin
+  Result := False;
+  if not ProcessIdToSessionId(GetCurrentProcessId, Session) then Exit;
+  try
+    Locator := CreateOleObject('WbemScripting.SWbemLocator');
+    Service := Locator.ConnectServer('.', 'root\CIMV2');
+    Found := Service.ExecQuery('SELECT SessionId, ExecutablePath FROM Win32_Process WHERE Name = ''KeePass.exe''');
+    for I := 0 to Found.Count - 1 do
+      if (Found.ItemIndex(I).SessionId = Session) and not VarIsNull(Found.ItemIndex(I).ExecutablePath) then
+        if CompareText(Found.ItemIndex(I).ExecutablePath, Exe) = 0 then Result := True;
+  except
+    Log('Prozessliste nicht lesbar: ' + GetExceptionMessage);
+  end;
+end;
+
+// Läuft das KeePass des gewählten Ordners in dieser Windows-Sitzung?
+function KeePassOpen: Boolean;
+begin
+  Result := KeePassRunningHere(AddBackslash(WizardDirValue) + 'KeePass.exe');
+end;
+
 procedure InitializeWizard;
 begin
   if IsUpdate then WizardForm.WelcomeLabel1.Caption := CustomMessage('UpdateTitle');
@@ -233,27 +263,85 @@ begin
   TargetLabel.Font.Color := clGrayText;
   WizardForm.DirEdit.OnChange := @UpdateTargetLabel;
   UpdateTargetLabel(nil);
+  // Seite „KeePass schließen“ wie bei der Anwendungserkennung des Setups; nur wenn KeePass offen ist
+  ClosePage := CreateInputOptionPage(wpSelectDir, SetupMessage(msgWizardPreparing), SetupMessage(msgPreparingDesc),
+    CustomMessage('KeePassOpen'), True, False);
+  ClosePage.Add(CustomMessage('KeePassClose'));
+  ClosePage.Add(CustomMessage('KeePassKeep'));
+  ClosePage.SelectedValueIndex := 0;
 end;
 
-// Laufendes KeePass aus dem gewählten Ordner auch dann schließen, wenn es KeeLiveSync noch nicht geladen hat
-procedure RegisterExtraCloseApplicationsResources;
+// KeePass dieser Sitzung selbst beenden (KeePass.exe -exit-all, wie Datei → Beenden). Die Anwendungserkennung des
+// Setups schließt nichts, sobald ein KeePass in einer anderen Windows-Sitzung läuft (z. B. eines anderen Benutzers).
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Exe: String;
+  Code, Waited: Integer;
 begin
-  RegisterExtraCloseApplicationsResource(False, ExpandConstant('{app}\KeePass.exe'));
+  Result := '';
+  Exe := ExpandConstant('{app}\KeePass.exe');
+  if not FileExists(Exe) or not KeePassRunningHere(Exe) then Exit;
+  if ClosePage.SelectedValueIndex = 1 then
+  begin
+    Log('KeePass läuft, bleibt auf Wunsch offen');
+    Exit;
+  end;
+  Log('KeePass läuft, wird beendet');
+  if not ExecAsOriginalUser(Exe, '-exit-all', '', SW_HIDE, ewWaitUntilTerminated, Code) then
+    Log('KeePass -exit-all nicht gestartet: ' + SysErrorMessage(Code));
+  Waited := 0;
+  while KeePassRunningHere(Exe) and (Waited < 30000) do
+  begin
+    Sleep(500);
+    Waited := Waited + 500;
+  end;
+  if KeePassRunningHere(Exe) then Result := CustomMessage('KeePassStillOpen')
+  else Log('KeePass beendet');
+end;
+
+// Plugin-Datei, die ein KeePass in einer anderen Windows-Sitzung noch geladen hat (das Setup kann es dort nicht
+// schließen): umbenennen statt ersetzen. Das laufende KeePass arbeitet mit der alten Datei weiter und lädt beim
+// nächsten Start die neue; KeePass lädt nur *.dll, nicht *.old. Reste früherer Ersetzungen werden hier gelöscht.
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Dir, Dll, Old: String;
+  FindRec: TFindRec;
+begin
+  if CurStep <> ssInstall then Exit;
+  Dir := AddBackslash(PluginDir(''));
+  Dll := Dir + 'KeeLiveSync.dll';
+  if FindFirst(Dll + '.*.old', FindRec) then
+  try
+    repeat
+      if DeleteFile(Dir + FindRec.Name) then Log('Alte Plugin-Datei gelöscht: ' + FindRec.Name);
+    until not FindNext(FindRec);
+  finally
+    FindClose(FindRec);
+  end;
+  if FileExists(Dll) and not DeleteFile(Dll) then
+  begin
+    Old := Dll + '.' + GetDateTimeString('yyyymmddhhnnss', #0, #0) + '.old';
+    if RenameFile(Dll, Old) then Log('Plugin-Datei in Gebrauch, umbenannt in ' + Old)
+    else Log('Plugin-Datei in Gebrauch, Umbenennen fehlgeschlagen: ' + Dll);
+  end;
 end;
 
 // Update aus dem Plugin: Ordner steht fest (/DIR), die Startseite mit „Installieren“ ist die Bestätigung
 function ShouldSkipPage(PageID: Integer): Boolean;
 begin
   Result := IsUpdate and (PageID = wpSelectDir) and FileExists(AddBackslash(WizardDirValue) + 'KeePass.exe');
+  if PageID = ClosePage.ID then Result := not KeePassOpen;
 end;
 
 // Beim Update folgt auf die Startseite direkt die Installation, sonst auf die Ordnerwahl
 procedure CurPageChanged(CurPageID: Integer);
 begin
-  if IsUpdate and (CurPageID = wpWelcome) then
+  if IsUpdate and (CurPageID = wpWelcome) and not KeePassOpen then
     WizardForm.NextButton.Caption := SetupMessage(msgButtonInstall);
-  // Ohne Seite „Bereit zur Installation“ startet die Ordnerwahl die Installation
-  if CurPageID = wpSelectDir then
+  // Ohne Seite „Bereit zur Installation“ startet die Ordnerwahl oder die Seite „KeePass schließen“ die Installation
+  if (CurPageID = wpSelectDir) and not KeePassOpen then
+    WizardForm.NextButton.Caption := SetupMessage(msgButtonInstall);
+  if CurPageID = ClosePage.ID then
     WizardForm.NextButton.Caption := SetupMessage(msgButtonInstall);
   // „Abbrechen“ ist auf der Abschlussseite ausgeblendet: „Fertigstellen“ an den rechten Rand
   if CurPageID = wpFinished then

@@ -21,6 +21,16 @@ namespace KeeLiveSync
         public bool LocalDirty { get; set; }
         public DateTime LastSync { get; set; }
         public string LastRemoteBy { get; set; }
+        /// <summary>Mit Windows Hello entsperren (Schlüssel liegt im Windows-Hello-Tresor)</summary>
+        public bool HelloUnlock { get; set; }
+        /// <summary>Nach Windows Hello wurde schon gefragt (oder es wurde ein- bzw. ausgeschaltet)</summary>
+        public bool HelloAsked { get; set; }
+        /// <summary>Änderungszeit des Hauptschlüssels beim Speichern für Windows Hello (neuer Hauptschlüssel → neu speichern)</summary>
+        public DateTime HelloKeyChanged { get; set; }
+        /// <summary>Beim Start von KeePass öffnen (neue Verknüpfungen: an; null: noch nicht festgelegt, siehe QuickUnlock)</summary>
+        public bool? StartOpen { get; set; }
+        /// <summary>Platz in der Reihenfolge beim Start (kleiner = weiter vorne; die vorderste ist im Vordergrund)</summary>
+        public int StartOrder { get; set; }
 
         public string Key
         {
@@ -64,6 +74,30 @@ namespace KeeLiveSync
                     }
                     return _list.ToList();
                 }
+            }
+        }
+
+        /// <summary>Alle Verknüpfungen in der Reihenfolge beim Start</summary>
+        internal static List<Link> Ordered
+        {
+            get { return All.OrderBy(l => l.StartOrder).ThenBy(l => l.Name, StringComparer.CurrentCultureIgnoreCase).ToList(); }
+        }
+
+        /// <summary>Verknüpfung in der Reihenfolge um delta Plätze verschieben</summary>
+        internal static void Move(Link link, int delta)
+        {
+            var list = Ordered;
+            int i = list.FindIndex(l => l.Key == link.Key);
+            int j = i + delta;
+            if (i < 0 || j < 0 || j >= list.Count) return;
+            var item = list[i];
+            list.RemoveAt(i);
+            list.Insert(j, item);
+            for (int n = 0; n < list.Count; n++)
+            {
+                if (list[n].StartOrder == n) continue;
+                list[n].StartOrder = n;
+                Upsert(list[n]);
             }
         }
 
@@ -134,6 +168,7 @@ namespace KeeLiveSync
                 _list.RemoveAll(l => l.Key == link.Key);
                 Save();
             }
+            WindowsHello.Remove(link);
         }
     }
 }

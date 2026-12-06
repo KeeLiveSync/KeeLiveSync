@@ -5,6 +5,33 @@ Deutsche Fassung von [CHANGELOG.md](CHANGELOG.md), ab Version 0.5.1. Jede Versio
 
 ## [Unreleased]
 
+### Neu
+- Windows Hello für verknüpfte Datenbanken: Eine Bestätigung mit Gesicht, Fingerabdruck oder PIN entsperrt alle
+  verknüpften Datenbanken mit gespeichertem Schlüssel – beim Start von KeePass und nach dem Sperren; der aktive
+  Tab bleibt aktiv. Nach dem ersten Entsperren mit dem Hauptschlüssel bietet KeeLiveSync das je Datenbank einmal
+  an; ein- und ausschalten lässt es sich unter Optionen → Datenbanken. Die Hauptschlüssel liegen verschlüsselt in der
+  Windows-Anmeldeinformationsverwaltung, geschützt durch einen gerätegebundenen Windows-Hello-Schlüssel (Vorgehen
+  wie bei KeePassWinHello).
+- Start von KeePass: Unter Optionen → Datenbanken legt ein Haken fest, welche verknüpften Datenbanken beim Start
+  öffnen; sie öffnen zusammen mit einer Windows-Hello-Bestätigung in der Reihenfolge der Liste („Nach oben“,
+  „Nach unten“), die oberste ist im Vordergrund; offene Tabs folgen einer neuen Reihenfolge, sobald die Optionen
+  geschlossen werden. Das stellt jede Person auf ihrem PC ein. Neue Verknüpfungen sind angehakt; von vorhandenen
+  die zuletzt verwendete Datenbank.
+- Optionen in drei Reitern: Konten, Datenbanken, Einstellungen.
+- Optionen: „Windows Hello“ zeigt, für wie viele Datenbanken es eingeschaltet ist; „Schlüssel löschen …“ entfernt
+  alle gespeicherten Schlüssel.
+
+### Behoben
+- Setup: Hat das KeePass eines anderen Windows-Benutzers das Plugin noch geladen, scheitert das Setup nicht mehr
+  mit „Zugriff verweigert“. Es benennt die belegte Datei um; dieses KeePass läuft weiter und lädt beim nächsten
+  Start die neue Version.
+- Setup: Das eigene KeePass wird nach einem Hinweis geschlossen (wie Datei → Beenden), auch wenn das KeePass eines anderen
+  Windows-Benutzers läuft; bisher schloss das Setup dann keines und kopierte das Plugin bei offenem KeePass.
+
+### Geändert
+- Einen Schlüssel, den KeePassWinHello für eine verknüpfte Datenbank gespeichert hat, übernimmt KeeLiveSync beim
+  nächsten Öffnen der Datenbank; KeePassWinHello fragt für diese Datenbank dann nicht mehr.
+
 ## [0.5.2] – 2026-12-05
 
 ### Neu

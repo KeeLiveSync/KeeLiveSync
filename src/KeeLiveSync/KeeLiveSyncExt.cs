@@ -18,6 +18,7 @@ namespace KeeLiveSync
     {
         private IPluginHost _host;
         private SyncEngine _engine;
+        private QuickUnlock _quickUnlock;
         private StatusBadge _badge;
         private ToolStripMenuItem _openItem;
 
@@ -46,6 +47,7 @@ namespace KeeLiveSync
             _engine = new SyncEngine(host.MainWindow);
             _engine.RemoteChangesApplied += OnRemoteChangesApplied;
             _engine.ProblemOccurred += OnProblem;
+            _quickUnlock = new QuickUnlock(host.MainWindow, _engine);
             _badge = new StatusBadge(host.MainWindow, _engine);
             _badge.History = RecentChanges;
             _badge.OptionsRequested += ShowOptions;
@@ -101,12 +103,20 @@ namespace KeeLiveSync
         private void ShowOptions()
         {
             UpdateInfo install;
-            using (var f = new OptionsForm(_engine))
+            using (var f = new OptionsForm(_engine, _quickUnlock))
             {
                 f.ShowDialog(_host.MainWindow);
                 install = f.InstallRequested;
             }
             _badge.Update();
+            try
+            {
+                QuickUnlock.SortTabs(_host.MainWindow);
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Tabs nicht sortiert", ex);
+            }
             // Erst nach dem Schließen der Optionen: das Setup beendet KeePass, ein offener Dialog würde das verhindern
             if (install != null) InstallUpdate(install);
         }
@@ -421,6 +431,15 @@ namespace KeeLiveSync
         public override void Terminate()
         {
             if (_updateTimer != null) _updateTimer.Dispose();
+            // KeePass speichert seine Konfiguration erst nach dem Entladen der Plugins
+            try
+            {
+                QuickUnlock.RememberFront();
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Zuerst anzuzeigende Datenbank nicht eingetragen", ex);
+            }
             if (_engine != null) _engine.Shutdown();
             Log.Info("KeeLiveSync beendet");
         }

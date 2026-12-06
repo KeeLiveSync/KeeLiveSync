@@ -6,6 +6,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Windows Hello for linked databases: one confirmation with face, fingerprint or PIN unlocks every linked
+  database with a saved key – when KeePass starts and after it was locked; the active tab stays active.
+  After the first unlock with the master key, KeeLiveSync offers this once per database; it can be turned
+  on or off under Options → Databases. The master keys are stored encrypted in the Windows Credential
+  Manager, protected by a device-bound Windows Hello key (approach of KeePassWinHello).
+- Start of KeePass: under Options → Databases, a checkmark sets which linked databases open when KeePass starts;
+  they open together with one Windows Hello confirmation, in the order of the list ("Move up", "Move down"), and
+  the top one is in front; open tabs follow a new order as soon as the options are closed. Each person sets this
+  on their own PC. New links are checked; of existing ones, the database KeePass used last.
+- Options in three tabs: Accounts, Databases, Settings.
+- Options: "Windows Hello" shows for how many databases it is turned on; "Remove keys …" deletes all saved keys.
+
+### Fixed
+- Setup: if KeePass of another Windows user still has the plugin loaded, the setup no longer fails with "access
+  denied". It renames the file in use; that KeePass keeps running and loads the new version on its next start.
+- Setup: after a notice, your own KeePass is closed (like File → Exit) even if KeePass of another Windows user is running;
+  previously the setup then closed none and copied the plugin while KeePass was still open.
+
+### Changed
+- A key that KeePassWinHello stored for a linked database is taken over the next time the database is open;
+  KeePassWinHello then no longer asks for this database.
+
 ## [0.5.2] – 2026-12-05
 
 ### Added

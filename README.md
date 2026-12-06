@@ -52,6 +52,9 @@ work on the same database.
   allow viewing are rejected with a clear message, because KeeLiveSync has to upload changes.
 - **Microsoft 365 sign-in for companies:** pick the account before signing in; if the organization has to approve
   the app, KeeLiveSync asks for the administrator approval once and then continues with the user's account.
+- **Windows Hello for all linked databases.** One confirmation with face, fingerprint or PIN unlocks every
+  database that KeeLiveSync unlocks this way – also after KeePass was locked. Linked databases you choose open
+  together when KeePass starts, in the order you choose. Local databases are not affected.
 - **Updates with one click.** A new version appears in the status indicator; the signed setup is downloaded,
   checked and installed. "What's new" is always one click away.
 - **Status at a glance** in the KeePass status bar, with a menu (▾) for sync, recent changes, options and
@@ -111,10 +114,19 @@ Share the database or its folder with **"Can edit"** – without password and wi
 - Links for "Anyone" or "People in the organization" do not make anybody a guest, and password-protected
   links cannot be opened by any app through Microsoft's interface.
 
-**Personal and shared database together:** open both with KeeLiveSync, each in its own tab. To unlock
-only once, use [KeeAutoExec](https://keepass.info/plugins.html#keeautoexec): in your personal database,
-create a group `AutoOpen` with an entry for the shared one – **URL:** its local copy (full path under
-File → Open Recent), **Password:** its master password, **User name:** the path of its key file (if any).
+**Personal and shared database together:** open both with KeeLiveSync, each in its own tab. Under
+**Tools → KeeLiveSync → Options → Databases** you set for each linked database:
+
+- **Checkmark: open when KeePass starts** – on for new links. Checked databases open in the order of the list;
+  the top one is then in front. **Move up** and **Move down** change the order. Each person sets this on their
+  own PC, so everyone sees their own passwords first.
+- **Windows Hello** – after the first unlock with the master key, KeeLiveSync offers this once; a click on the box
+  in the Windows Hello column turns it on or off. One Windows Hello confirmation then unlocks all these databases,
+  when KeePass starts and after it was locked; the tab that was active stays active.
+
+The settings work with one linked database, with several, and next to local databases, which KeePass or other
+plugins keep unlocking as before. If you used KeePassWinHello for a linked database, KeeLiveSync takes over its
+key the next time the database is open, and KeePassWinHello no longer asks for it.
 
 ## Security and privacy
 
@@ -124,6 +136,11 @@ File → Open Recent), **Password:** its master password, **User name:** the pat
   transmitted. The sign-in token is stored encrypted with Windows DPAPI.
 - Updates are installed only if the checksums are signed with the KeeLiveSync release key and the version is newer.
 - Logs never contain passwords, tokens or database contents.
+- **Windows Hello:** the master keys are stored encrypted in the Windows Credential Manager of this PC. The key
+  that encrypts them is protected by a device-bound Windows Hello key and is usable only after confirming with
+  face, fingerprint or PIN; it is kept in memory only while a linked database is unlocked. A key file is stored
+  only as its path and is still needed. Remove all keys under **Tools → KeeLiveSync → Options → Settings → Windows Hello**.
+  The approach follows [KeePassWinHello](https://github.com/sirAndros/KeePassWinHello) (MIT license).
 
 **Recommendation:** anyone who gets access to your Microsoft account or the shared folder can copy a cloud
 database and attack it offline. Protect it with a **key file** (kept only locally on each device and
@@ -208,6 +225,10 @@ Private Microsoft-Konten und Microsoft-365-Konten können an derselben Datenbank
   Konto an.
 - **Updates mit einem Klick:** Eine neue Version erscheint in der Statusanzeige; das signierte Setup wird
   geladen, geprüft und installiert. Die Neuerungen sind jederzeit einen Klick entfernt.
+- **Windows Hello für alle verknüpften Datenbanken:** Eine Bestätigung mit Gesicht, Fingerabdruck oder PIN
+  entsperrt alle Datenbanken, die KeeLiveSync so entsperrt – auch nach dem Sperren von KeePass. Ausgewählte
+  verknüpfte Datenbanken öffnen zusammen beim Start von KeePass, in der gewählten Reihenfolge. Lokale Datenbanken bleiben
+  unberührt.
 - **Statusanzeige** unten rechts mit Menü (▾) für Abgleich, letzte Änderungen, Optionen und Updates.
 
 ### Installation
@@ -239,6 +260,22 @@ Optionen** oder das Menü der Statusanzeige (▾).
 Fragt eine Handy-App beim Speichern, ob überschrieben oder zusammengeführt werden soll, wähle
 **„Zusammenführen“**.
 
+**Eigene und gemeinsame Datenbank zusammen:** Öffne beide mit KeeLiveSync, jede in ihrem Tab. Unter
+**Extras → KeeLiveSync → Optionen → Datenbanken** stellst du für jede verknüpfte Datenbank ein:
+
+- **Haken: beim Start von KeePass öffnen** – bei neuen Verknüpfungen an. Angehakte Datenbanken öffnen in der
+  Reihenfolge der Liste, die oberste ist danach im Vordergrund. **Nach oben** und **Nach unten** ändern die
+  Reihenfolge. Das stellt jede Person auf ihrem PC ein, so sieht jeder zuerst die eigenen Passwörter.
+- **Windows Hello** – nach dem ersten Entsperren mit dem Hauptschlüssel bietet KeeLiveSync das einmal an; ein
+  Klick auf das Kästchen in der Spalte „Windows Hello“ schaltet es ein oder aus. Eine Windows-Hello-Bestätigung
+  entsperrt dann alle diese Datenbanken, beim Start von KeePass und nach dem Sperren; der zuvor aktive Tab bleibt
+  aktiv.
+
+Das passt für eine verknüpfte Datenbank, für mehrere und neben lokalen Datenbanken; die entsperren KeePass oder
+andere Plugins wie bisher. Hast du eine verknüpfte Datenbank bisher mit KeePassWinHello entsperrt, übernimmt
+KeeLiveSync deren Schlüssel, sobald die Datenbank das nächste Mal offen ist; KeePassWinHello fragt dann für sie
+nicht mehr.
+
 ### Datenbank freigeben
 
 Datenbank oder Ordner mit **„Kann bearbeiten“** freigeben – ohne Kennwort und ohne Download-Sperre.
@@ -265,3 +302,10 @@ Datenbank verlässt den PC nur verschlüsselt. Updates werden nur installiert, w
 KeeLiveSync-Release-Schlüssel signiert sind und die Version neuer ist. Schütze eine Cloud-Datenbank zusätzlich mit
 einer **Schlüsseldatei**, die nur lokal auf den Geräten liegt, oder einem **Hardware-Schlüssel**. KeeLiveSync
 ersetzt kein Backup.
+
+**Windows Hello:** Die Hauptschlüssel liegen verschlüsselt in der Windows-Anmeldeinformationsverwaltung dieses PCs.
+Der Schlüssel dazu ist mit einem gerätegebundenen Windows-Hello-Schlüssel geschützt und erst nach Bestätigung mit
+Gesicht, Fingerabdruck oder PIN nutzbar; im Speicher bleibt er nur, solange eine verknüpfte Datenbank entsperrt
+ist. Eine Schlüsseldatei wird nur als Pfad gespeichert und bleibt nötig. Alle Schlüssel löschst du unter
+**Extras → KeeLiveSync → Optionen → Einstellungen → Windows Hello**. Vorbild ist
+[KeePassWinHello](https://github.com/sirAndros/KeePassWinHello) (MIT-Lizenz).

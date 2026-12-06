@@ -291,6 +291,8 @@ namespace KeeLiveSync
         internal async void ReopenAfterKeyChange(Session s)
         {
             var link = s.Link;
+            // gespeicherter Windows-Hello-Schlüssel ist der alte; nach dem Öffnen mit dem neuen wird er neu abgelegt
+            WindowsHello.Remove(link);
             try
             {
                 var doc = _main.DocumentManager.FindDocument(s.Db);
@@ -363,7 +365,9 @@ namespace KeeLiveSync
                 AccountId = account.Id,
                 DriveId = item.DriveId,
                 ItemId = item.Id,
-                Name = item.Name
+                Name = item.Name,
+                StartOpen = true,
+                StartOrder = Links.All.Select(l => l.StartOrder + 1).DefaultIfEmpty(0).Max()
             };
             link.AccountId = account.Id;
             link.OwnerName = item.OwnerName;

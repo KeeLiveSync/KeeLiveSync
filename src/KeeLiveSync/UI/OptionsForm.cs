@@ -22,6 +22,13 @@ namespace KeeLiveSync.UI
         private readonly Label _debugInfo;
         private readonly CheckBox _checkUpdates;
         private readonly Button _checkNow;
+        private readonly Label _helloInfo;
+        private readonly Button _helloRemove;
+        private readonly QuickUnlock _quickUnlock;
+        private readonly Label _linkHelp;
+        private readonly Button _moveUp;
+        private readonly Button _moveDown;
+        private bool _filling;
 
         /// <summary>Gewähltes Update; KeeLiveSync startet das Setup erst nach dem Schließen der Optionen</summary>
         internal UpdateInfo InstallRequested { get; private set; }
@@ -31,9 +38,11 @@ namespace KeeLiveSync.UI
             Process.Start(new ProcessStartInfo(Log.Folder) { UseShellExecute = true });
         }
 
-        internal OptionsForm(SyncEngine engine)
+        /// <param name="select">Diese Datenbank auf dem Reiter „Datenbanken“ markieren (null: Reiter „Konten“)</param>
+        internal OptionsForm(SyncEngine engine, QuickUnlock quickUnlock, Link select = null)
         {
             _engine = engine;
+            _quickUnlock = quickUnlock;
             Text = Text_("KeeLiveSync – Optionen", "KeeLiveSync – Options");
             Icon = Theme.LogoIcon(32);
             FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -43,7 +52,7 @@ namespace KeeLiveSync.UI
             StartPosition = FormStartPosition.CenterParent;
             AutoScaleMode = AutoScaleMode.Dpi;
             AutoScaleDimensions = new SizeF(96F, 96F);
-            ClientSize = new Size(620, 752);
+            ClientSize = new Size(700, 572);
             Font = Theme.UiFont(9.75f);
             BackColor = Color.White;
 
@@ -105,14 +114,43 @@ namespace KeeLiveSync.UI
 
             var hLinks = Section(Text_("Verknüpfte Datenbanken", "Linked databases"), 222);
             _links = NewList(new Point(22, 250), new Size(576, 130));
-            _links.Columns.Add(Text_("Datenbank", "Database"), 170);
-            _links.Columns.Add(Text_("Konto", "Account"), 170);
-            _links.Columns.Add(Text_("Abgeglichen", "Synced"), 130);
-            _links.Columns.Add(Text_("Status", "Status"), 100);
-            _links.SelectedIndexChanged += (s, e) => _unlink.Enabled = _links.SelectedItems.Count == 1;
+            // Haken = beim Start öffnen; Reihenfolge der Liste = Reihenfolge der Tabs beim Start
+            _links.CheckBoxes = true;
+            _links.Columns.Add(Text_("Datenbank", "Database"), 180);
+            _links.Columns.Add(Text_("Konto", "Account"), 140);
+            _links.Columns.Add("Windows Hello", 100);
+            _links.Columns.Add(Text_("Abgeglichen", "Synced"), 100);
+            _links.SelectedIndexChanged += (s, e) => UpdateLinkButtons();
+            _links.ItemChecked += (s, e) =>
+            {
+                var l = e.Item.Tag as Link;
+                if (_filling || l == null || (l.StartOpen == true) == e.Item.Checked) return;
+                QuickUnlock.SetOpenAtStart(l, e.Item.Checked);
+                UpdateLinkHelp();
+            };
+            // Spalte „Windows Hello“: Kästchen, ein Klick schaltet um
+            _links.OwnerDraw = true;
+            _links.DrawColumnHeader += (s, e) => e.DrawDefault = true;
+            _links.DrawItem += (s, e) => e.DrawDefault = false;
+            _links.DrawSubItem += DrawLinkCell;
+            _links.GotFocus += (s, e) => _links.Invalidate();
+            _links.LostFocus += (s, e) => _links.Invalidate();
+            _links.MouseClick += (s, e) =>
+            {
+                var hit = _links.HitTest(e.Location);
+                if (e.Button != MouseButtons.Left || hit.Item == null || hit.Item.SubItems.IndexOf(hit.SubItem) != HelloColumn) return;
+                var l = hit.Item.Tag as Link;
+                if (l != null && (l.HelloUnlock || WindowsHello.Available)) ChangeHello(l, !l.HelloUnlock);
+            };
             _unlink = new Button { Location = new Point(22, 388), Size = new Size(170, 32), Text = Text_("Verknüpfung lösen …", "Unlink …"), Enabled = false };
             Theme.Secondary(_unlink);
             _unlink.Click += (s, e) => Unlink();
+            _moveUp = new Button { Size = new Size(108, 32), Text = Text_("Nach oben", "Move up"), Enabled = false };
+            Theme.Secondary(_moveUp);
+            _moveUp.Click += (s, e) => MoveLink(-1);
+            _moveDown = new Button { Size = new Size(108, 32), Text = Text_("Nach unten", "Move down"), Enabled = false };
+            Theme.Secondary(_moveDown);
+            _moveDown.Click += (s, e) => MoveLink(1);
 
             var hNotify = Section(Text_("Abgleich", "Sync"), 436);
             _autoSave = new CheckBox
@@ -128,10 +166,16 @@ namespace KeeLiveSync.UI
             };
             _notify.CheckedChanged += (s, e) => Settings.NotifyRemoteChanges = _notify.Checked;
 
-            var hUpdates = Section(Text_("Updates", "Updates"), 532);
+            var hHello = Section("Windows Hello", 532);
+            _helloInfo = new Label { AutoSize = false, Location = new Point(24, 560), Size = new Size(410, 44), ForeColor = Theme.Muted };
+            _helloRemove = new Button { Location = new Point(448, 560), Size = new Size(150, 32), Text = Text_("Schlüssel löschen …", "Remove keys …") };
+            Theme.Secondary(_helloRemove);
+            _helloRemove.Click += (s, e) => RemoveHelloKeys();
+
+            var hUpdates = Section(Text_("Updates", "Updates"), 616);
             _checkUpdates = new CheckBox
             {
-                AutoSize = true, Location = new Point(24, 560), Checked = Settings.CheckForUpdates,
+                AutoSize = true, Location = new Point(24, 644), Checked = Settings.CheckForUpdates,
                 Text = Text_("Automatisch nach neuen Versionen suchen", "Check for new versions automatically")
             };
             _checkUpdates.CheckedChanged += (s, e) =>
@@ -141,17 +185,17 @@ namespace KeeLiveSync.UI
             };
             var updateInfo = new Label
             {
-                AutoSize = false, Location = new Point(42, 584), Size = new Size(400, 20), ForeColor = Theme.Muted,
+                AutoSize = false, Location = new Point(42, 668), Size = new Size(400, 20), ForeColor = Theme.Muted,
                 Text = Text_("Beim Start und einmal täglich.", "At startup and once a day.")
             };
-            _checkNow = new Button { Location = new Point(448, 566), Size = new Size(150, 32), Text = Text_("Jetzt suchen", "Check now") };
+            _checkNow = new Button { Location = new Point(448, 650), Size = new Size(150, 32), Text = Text_("Jetzt suchen", "Check now") };
             Theme.Secondary(_checkNow);
             _checkNow.Click += (s, e) => CheckNow();
 
-            var hDebug = Section(Text_("Fehlersuche", "Troubleshooting"), 616);
+            var hDebug = Section(Text_("Fehlersuche", "Troubleshooting"), 700);
             _debug = new CheckBox
             {
-                AutoSize = true, Location = new Point(24, 644), Checked = Log.DebugEnabled,
+                AutoSize = true, Location = new Point(24, 728), Checked = Log.DebugEnabled,
                 Text = Text_("Ausführliches Protokoll (schaltet sich nach 24 Stunden selbst ab)", "Detailed log (switches itself off after 24 hours)")
             };
             _debug.CheckedChanged += (s, e) =>
@@ -160,12 +204,12 @@ namespace KeeLiveSync.UI
                 Log.Info("Ausführliches Protokoll " + (_debug.Checked ? "eingeschaltet" : "ausgeschaltet"));
                 UpdateDebugInfo();
             };
-            _debugInfo = new Label { AutoSize = false, Location = new Point(42, 668), Size = new Size(400, 20), ForeColor = Theme.Muted };
-            var openLog = new Button { Location = new Point(448, 650), Size = new Size(150, 32), Text = Text_("Protokollordner", "Log folder") };
+            _debugInfo = new Label { AutoSize = false, Location = new Point(42, 752), Size = new Size(400, 20), ForeColor = Theme.Muted };
+            var openLog = new Button { Location = new Point(448, 734), Size = new Size(150, 32), Text = Text_("Protokollordner", "Log folder") };
             Theme.Secondary(openLog);
             openLog.Click += (s, e) => OpenLogFolder();
 
-            var footer = new Panel { Location = new Point(0, 698), Size = new Size(620, 54), BackColor = Theme.Surface };
+            var footer = new Panel { Location = new Point(0, 518), Size = new Size(700, 54), BackColor = Theme.Surface };
             var version = new Label
             {
                 AutoSize = true, Location = new Point(22, 18), ForeColor = Theme.Muted,
@@ -178,19 +222,173 @@ namespace KeeLiveSync.UI
                 LinkBehavior = LinkBehavior.HoverUnderline
             };
             notes.LinkClicked += (s, e) => Updater.OpenReleaseNotes(Updater.Current);
-            var close = new Button { Location = new Point(490, 10), Size = new Size(108, 34), Text = Text_("Schließen", "Close"), DialogResult = DialogResult.OK };
+            var close = new Button { Location = new Point(570, 10), Size = new Size(108, 34), Text = Text_("Schließen", "Close"), DialogResult = DialogResult.OK };
             Theme.Primary(close);
             footer.Controls.AddRange(new Control[] { version, notes, close });
             AcceptButton = close;
             CancelButton = close;
 
-            Controls.AddRange(new Control[]
+            // Reiter: Konten · Datenbanken · Einstellungen (Positionen relativ zum Reiter)
+            var tabs = new TabControl { Location = new Point(12, 76), Size = new Size(676, 430), Padding = new Point(14, 5) };
+            var pAccounts = Page(Text_("Konten", "Accounts"));
+            var pLinks = Page(Text_("Datenbanken", "Databases"));
+            var pSettings = Page(Text_("Einstellungen", "Settings"));
+            tabs.TabPages.AddRange(new[] { pAccounts, pLinks, pSettings });
+
+            hAccounts.Location = new Point(10, 12);
+            addAccount.Location = new Point(660 - addAccount.Width, 40);
+            _signOut.Location = new Point(660 - _signOut.Width, 78);
+            _accounts.Location = new Point(12, 40);
+            _accounts.Size = new Size(addAccount.Left - 12 - 12, 344);
+            _accounts.Columns[0].Width = _accounts.Width - 24;
+            pAccounts.Controls.AddRange(new Control[] { hAccounts, _accounts, addAccount, _signOut });
+
+            hLinks.Location = new Point(10, 12);
+            _links.Location = new Point(12, 40);
+            _moveUp.Location = new Point(660 - _moveUp.Width, 40);
+            _moveDown.Location = new Point(660 - _moveDown.Width, 78);
+            _links.Size = new Size(_moveUp.Left - 8 - 12, 170);
+            _unlink.Location = new Point(12, 218);
+            var hLinkHelp = Section(Text_("So wirken die Einstellungen", "How the settings work"), 264);
+            hLinkHelp.Left = 10;
+            _linkHelp = new Label { AutoSize = false, Location = new Point(12, 292), Size = new Size(648, 104), ForeColor = Theme.Muted };
+            pLinks.Controls.AddRange(new Control[] { hLinks, _links, _moveUp, _moveDown, _unlink, hLinkHelp, _linkHelp });
+
+            Place(hNotify, 12); Place(_autoSave, 40); Place(_notify, 68);
+            Place(hHello, 108); Place(_helloInfo, 136); Place(_helloRemove, 136);
+            Place(hUpdates, 192); Place(_checkUpdates, 220); Place(updateInfo, 244); Place(_checkNow, 226);
+            Place(hDebug, 276); Place(_debug, 304); Place(_debugInfo, 328); Place(openLog, 310);
+            _helloRemove.Left = _checkNow.Left = openLog.Left = 660 - _checkNow.Width;
+            updateInfo.Width = _debugInfo.Width = _checkNow.Left - updateInfo.Left - 8;
+            _helloInfo.Width = _helloRemove.Left - _helloInfo.Left - 8;
+            pSettings.Controls.AddRange(new Control[]
             {
-                logo, title, subtitle, hAccounts, _accounts, addAccount, _signOut, hLinks, _links, _unlink,
-                hNotify, _autoSave, _notify, hUpdates, _checkUpdates, updateInfo, _checkNow, hDebug, _debug, _debugInfo, openLog, footer
+                hNotify, _autoSave, _notify, hHello, _helloInfo, _helloRemove, hUpdates, _checkUpdates, updateInfo, _checkNow,
+                hDebug, _debug, _debugInfo, openLog
             });
+
+            Controls.AddRange(new Control[] { logo, title, subtitle, tabs, footer });
+            if (select != null)
+            {
+                tabs.SelectedTab = pLinks;
+                _selectKey = select.Key;
+            }
             Fill();
             UpdateDebugInfo();
+            UpdateHelloInfo();
+        }
+
+        /// <summary>Beim Öffnen zu markierende Datenbank</summary>
+        private string _selectKey;
+
+        private Link SelectedLink
+        {
+            get { return _links.SelectedItems.Count == 1 ? _links.SelectedItems[0].Tag as Link : null; }
+        }
+
+        private Session OpenSession(Link l)
+        {
+            return _engine.Sessions.FirstOrDefault(s => s.Link.Key == l.Key && s.Db.IsOpen);
+        }
+
+        private const int HelloColumn = 2;
+
+        /// <summary>Zellen der Datenbankliste; die Spalte „Windows Hello“ zeigt ein Kästchen</summary>
+        private void DrawLinkCell(object sender, DrawListViewSubItemEventArgs e)
+        {
+            var l = e.Item.Tag as Link;
+            if (e.ColumnIndex != HelloColumn || l == null)
+            {
+                e.DrawDefault = true;
+                return;
+            }
+            bool selected = e.Item.Selected;
+            bool focused = selected && _links.Focused;
+            Color back = focused ? SystemColors.Highlight : selected ? SystemColors.Control : _links.BackColor;
+            using (var b = new SolidBrush(back)) e.Graphics.FillRectangle(b, e.Bounds);
+            if (!l.HelloUnlock && !WindowsHello.Available)
+            {
+                TextRenderer.DrawText(e.Graphics, "–", _links.Font, e.Bounds, focused ? SystemColors.HighlightText : _links.ForeColor,
+                    TextFormatFlags.VerticalCenter | TextFormatFlags.Left);
+                return;
+            }
+            var size = CheckBoxRenderer.GetGlyphSize(e.Graphics, System.Windows.Forms.VisualStyles.CheckBoxState.UncheckedNormal);
+            var at = new Point(e.Bounds.Left + 6, e.Bounds.Top + (e.Bounds.Height - size.Height) / 2);
+            CheckBoxRenderer.DrawCheckBox(e.Graphics, at, l.HelloUnlock
+                ? System.Windows.Forms.VisualStyles.CheckBoxState.CheckedNormal
+                : System.Windows.Forms.VisualStyles.CheckBoxState.UncheckedNormal);
+        }
+
+        /// <summary>Einschalten bei geöffneter Datenbank sofort, sonst beim nächsten Entsperren mit dem Hauptschlüssel</summary>
+        private void ChangeHello(Link l, bool on)
+        {
+            if (!on) QuickUnlock.Disable(l);
+            else
+            {
+                var s = OpenSession(l);
+                if (s == null) QuickUnlock.EnableOnNextOpen(l);
+                else if (!_quickUnlock.Enable(l, s.Db)) Log.Info("Windows Hello nicht eingeschaltet: " + l.Name);
+            }
+            RefreshLinks();
+            UpdateHelloInfo();
+        }
+
+        private void MoveLink(int delta)
+        {
+            var l = SelectedLink;
+            if (l == null) return;
+            Links.Move(l, delta);
+            RefreshLinks();
+            if (_links.SelectedItems.Count == 1) _links.SelectedItems[0].EnsureVisible();
+        }
+
+        private void UpdateLinkButtons()
+        {
+            int i = _links.SelectedIndices.Count == 1 ? _links.SelectedIndices[0] : -1;
+            _unlink.Enabled = i >= 0;
+            _moveUp.Enabled = i > 0;
+            _moveDown.Enabled = i >= 0 && i < _links.Items.Count - 1;
+        }
+
+        private void UpdateLinkHelp()
+        {
+            _linkHelp.Text = (_links.Items.Count > 1
+                    ? Text_("Beim Start: Angehakte Datenbanken öffnen beim Start von KeePass in der Reihenfolge der Liste, die oberste ist danach im Vordergrund. „Nach oben“ und „Nach unten“ ändern die Reihenfolge.",
+                        "At startup: checked databases open when KeePass starts, in the order of the list; the top one is then in front. \"Move up\" and \"Move down\" change the order.")
+                    : Text_("Beim Start: Ist die Datenbank angehakt, öffnet KeeLiveSync sie beim Start von KeePass.",
+                        "At startup: if the database is checked, KeeLiveSync opens it when KeePass starts.")) + Environment.NewLine +
+                Text_("Windows Hello: Eine Bestätigung mit Gesicht, Fingerabdruck oder PIN entsperrt alle Datenbanken mit Haken in dieser Spalte, beim Start und nach dem Sperren.",
+                    "Windows Hello: one confirmation with face, fingerprint or PIN unlocks all databases checked in this column, at startup and after locking.");
+        }
+
+        /// <summary>Liste neu füllen, Markierung behalten</summary>
+        private void RefreshLinks()
+        {
+            var l = SelectedLink;
+            _selectKey = l != null ? l.Key : null;
+            Fill();
+        }
+
+        private void UpdateHelloInfo()
+        {
+            int n = Links.All.Count(l => l.HelloUnlock && WindowsHello.Has(l));
+            string state = !WindowsHello.Available
+                ? Text_("Auf diesem Gerät nicht verfügbar.", "Not available on this device.")
+                : n == 0 ? Text_("Für keine Datenbank eingeschaltet.", "Not turned on for any database.")
+                : KeeLiveSync.Text.Plural(n, "Für {0} Datenbank eingeschaltet.", "Für {0} Datenbanken eingeschaltet.",
+                    "Turned on for {0} database.", "Turned on for {0} databases.");
+            _helloInfo.Text = state + " " + Text_("Ein- und ausschalten je Datenbank auf dem Reiter „Datenbanken“.",
+                "Turn it on or off per database on the Databases tab.");
+            _helloRemove.Enabled = n > 0;
+        }
+
+        private void RemoveHelloKeys()
+        {
+            if (MessageBox.Show(this, Text_("Alle gespeicherten Windows-Hello-Schlüssel von KeeLiveSync löschen? Die Datenbanken entsperrst du danach wieder mit dem Hauptschlüssel.",
+                        "Remove all Windows Hello keys saved by KeeLiveSync? You then unlock the databases with the master key again."),
+                    "KeeLiveSync", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
+            QuickUnlock.RemoveAll();
+            UpdateHelloInfo();
         }
 
         private async void CheckNow()
@@ -244,6 +442,17 @@ namespace KeeLiveSync.UI
             return KeeLiveSync.Text.T(de, en);
         }
 
+        private static TabPage Page(string text)
+        {
+            return new TabPage(text) { BackColor = Color.White, UseVisualStyleBackColor = false };
+        }
+
+        /// <summary>Auf den Reiter „Einstellungen“ setzen: senkrecht an top, waagerecht wie bisher um 10 px eingerückt</summary>
+        private static void Place(Control c, int top)
+        {
+            c.Location = new Point(c.Left - 10, top);
+        }
+
         private static Label Section(string text, int top)
         {
             return new Label { AutoSize = true, Location = new Point(20, top), Font = Theme.SemiboldFont(10.5f), ForeColor = Theme.Accent, Text = text };
@@ -274,19 +483,23 @@ namespace KeeLiveSync.UI
                 _accounts.SmallImageList.Images.Add(a.Id, Theme.Avatar(a.Initials, _accounts.SmallImageList.ImageSize.Width));
                 _accounts.Items.Add(new ListViewItem(a.Name + "  ·  " + a.Display + (a.DriveType == "business" ? "  ·  Business" : ""), a.Id) { Tag = a });
             }
+            _filling = true;
             _links.Items.Clear();
-            foreach (var l in Links.All.OrderBy(x => x.Name))
+            foreach (var l in Links.Ordered)
             {
                 var acc = Accounts.Find(l.AccountId);
-                bool open = _engine.Sessions.Any(s => s.Link.Key == l.Key);
-                var lvi = new ListViewItem(l.Name) { Tag = l };
+                var lvi = new ListViewItem(l.Name) { Tag = l, Checked = l.StartOpen == true };
                 lvi.SubItems.Add(acc != null ? acc.Display : Text_("(abgemeldet)", "(signed out)"));
-                lvi.SubItems.Add(KeeLiveSync.Text.Ago(l.LastSync));
-                lvi.SubItems.Add(l.LocalDirty ? Text_("Upload ausstehend", "Upload pending") : open ? Text_("geöffnet", "open") : "");
+                lvi.SubItems.Add(l.HelloUnlock ? Text_("an", "On") : WindowsHello.Available ? Text_("aus", "Off") : "–");
+                lvi.SubItems.Add(l.LocalDirty ? Text_("Upload ausstehend", "Upload pending") : KeeLiveSync.Text.Ago(l.LastSync));
                 _links.Items.Add(lvi);
+                if (l.Key == _selectKey) lvi.Selected = true;
             }
+            _filling = false;
+            _selectKey = null;
+            UpdateLinkHelp();
             _signOut.Enabled = false;
-            _unlink.Enabled = false;
+            UpdateLinkButtons();
         }
 
         private void SignOut()
@@ -304,19 +517,27 @@ namespace KeeLiveSync.UI
         {
             var l = _links.SelectedItems.Count == 1 ? _links.SelectedItems[0].Tag as Link : null;
             if (l == null) return;
-            if (_engine.Sessions.Any(s => s.Link.Key == l.Key))
-            {
-                MessageBox.Show(this, Text_("Bitte die Datenbank zuerst schließen.", "Please close the database first."), "KeeLiveSync",
-                    MessageBoxButtons.OK, MessageBoxIcon.Information);
-                return;
-            }
+            bool open = _quickUnlock.HasTab(l);
             string warn = l.LocalDirty
                 ? Text_("\n\nAchtung: Die lokale Kopie enthält Änderungen, die noch nicht hochgeladen sind. Sie bleibt als Datei erhalten.",
                     "\n\nNote: the local copy contains changes that have not been uploaded yet. It is kept as a file.")
                 : "";
-            if (MessageBox.Show(this, Text_("Verknüpfung zu „{0}“ lösen? Die Datei in OneDrive bleibt unverändert.",
-                        "Unlink \"{0}\"? The file in OneDrive stays unchanged.", l.Name) + warn,
-                    "KeeLiveSync", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
+            string question = open
+                ? Text_("„{0}“ ist geöffnet. Datenbank schließen und Verknüpfung lösen? Die Datei in OneDrive bleibt unverändert.",
+                    "\"{0}\" is open. Close the database and unlink it? The file in OneDrive stays unchanged.", l.Name)
+                : Text_("Verknüpfung zu „{0}“ lösen? Die Datei in OneDrive bleibt unverändert.",
+                    "Unlink \"{0}\"? The file in OneDrive stays unchanged.", l.Name);
+            if (MessageBox.Show(this, question + warn, "KeeLiveSync", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
+            if (open)
+            {
+                if (!_quickUnlock.Close(l))
+                {
+                    Log.Info("Verknüpfung nicht gelöst, Datenbank blieb geöffnet: " + l.Name);
+                    return;
+                }
+                // Stand nach dem Schließen (beim Schließen gespeichert: Upload kann noch ausstehen)
+                l = Links.All.FirstOrDefault(x => x.Key == l.Key) ?? l;
+            }
             Links.Remove(l);
             if (!l.LocalDirty)
             {
