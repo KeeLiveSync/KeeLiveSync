@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] – 2026-12-06
+
 ### Added
 - Windows Hello for linked databases: one confirmation with face, fingerprint or PIN unlocks every linked
   database with a saved key – when KeePass starts and after it was locked; the active tab stays active.
@@ -214,7 +216,8 @@ First public version.
 - Update check through KeePass (`keepass.version`).
 - German and English UI.
 
-[Unreleased]: https://github.com/KeeLiveSync/KeeLiveSync/compare/v0.5.2...HEAD
+[Unreleased]: https://github.com/KeeLiveSync/KeeLiveSync/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/KeeLiveSync/KeeLiveSync/compare/v0.5.2...v0.6.0
 [0.5.2]: https://github.com/KeeLiveSync/KeeLiveSync/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/KeeLiveSync/KeeLiveSync/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/KeeLiveSync/KeeLiveSync/compare/v0.4.2...v0.5.0

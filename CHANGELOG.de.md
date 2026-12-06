@@ -5,6 +5,8 @@ Deutsche Fassung von [CHANGELOG.md](CHANGELOG.md), ab Version 0.5.1. Jede Versio
 
 ## [Unreleased]
 
+## [0.6.0] – 2026-12-06
+
 ### Neu
 - Windows Hello für verknüpfte Datenbanken: Eine Bestätigung mit Gesicht, Fingerabdruck oder PIN entsperrt alle
   verknüpften Datenbanken mit gespeichertem Schlüssel – beim Start von KeePass und nach dem Sperren; der aktive

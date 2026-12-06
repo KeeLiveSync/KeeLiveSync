@@ -125,23 +125,35 @@ $guestBtn.Visible = $true; $guestBtn.BringToFront()
 Save-Form $open "open-guest.png"
 $open.Close()
 
-# 3) Optionen
-$opt = $asm.GetType("KeeLiveSync.UI.OptionsForm").GetConstructors($F)[0].Invoke(@($engine))
+# 3) Optionen, Reiter „Datenbanken“ (Beispiel-Verknüpfungen; _filling verhindert, dass Haken in links.json landen)
+$opt = $asm.GetType("KeeLiveSync.UI.OptionsForm").GetConstructors($F)[0].Invoke(@($engine, $null, $null))
+Set-Field $opt "_filling" $true
 Show-Offscreen $opt
 $acc = Get-Field $opt "_accounts"
 $acc.Items.Clear(); $acc.SmallImageList.Images.Clear()
-$acc.SmallImageList.Images.Add("demo", (Avatar "AM" $acc.SmallImageList.ImageSize.Width))
-[void]$acc.Items.Add((New-Object Windows.Forms.ListViewItem("Alex Morgan  ·  alex.morgan@example.com", "demo")))
-[void]$acc.Items.Add((New-Object Windows.Forms.ListViewItem(("Alex Morgan  ·  " + (T "{0} · Gast bei {1}" "{0} · guest at {1}").Replace("{0}", "alex.morgan@example.com").Replace("{1}", "Contoso")), "demo")))
+$linkType = $asm.GetType("KeeLiveSync.Link")
 $links = Get-Field $opt "_links"
 $links.Items.Clear()
-foreach ($row in @(@("Family.kdbx", 1, (T "geöffnet" "open"), "alex.morgan@example.com"), @("Team.kdbx", 25, "", (T "{0} · Gast bei {1}" "{0} · guest at {1}").Replace("{0}", "alex.morgan@example.com").Replace("{1}", "Contoso")), @("Home office.kdbx", 180, "", "alex.morgan@example.com"))) {
+$guest = (T "{0} · Gast bei {1}" "{0} · guest at {1}").Replace("{0}", "alex.morgan@example.com").Replace("{1}", "Contoso")
+foreach ($row in @(@("Family.kdbx", 1, $true, $true, "alex.morgan@example.com"), @("Team.kdbx", 25, $true, $true, $guest), @("Home office.kdbx", 180, $false, $false, "alex.morgan@example.com"))) {
+    $l = [Activator]::CreateInstance($linkType, $true)
+    $linkType.GetProperty("Name").SetValue($l, $row[0])
+    $linkType.GetProperty("StartOpen").SetValue($l, [Nullable[bool]]$row[2])
+    $linkType.GetProperty("HelloUnlock").SetValue($l, $row[3])
     $lvi = New-Object Windows.Forms.ListViewItem($row[0])
-    [void]$lvi.SubItems.Add($row[3])
+    $lvi.Tag = $l
+    $lvi.Checked = $row[2]
+    [void]$lvi.SubItems.Add($row[4])
+    [void]$lvi.SubItems.Add($(if ($row[3]) { T "an" "On" } else { T "aus" "Off" }))
     [void]$lvi.SubItems.Add((Ago ([DateTime]::Now.AddMinutes(-$row[1]))))
-    [void]$lvi.SubItems.Add($row[2])
     [void]$links.Items.Add($lvi)
 }
+$links.Items[0].Selected = $true
+$opt.GetType().GetMethod("UpdateLinkHelp", $F).Invoke($opt, $null)
+$opt.GetType().GetMethod("UpdateLinkButtons", $F).Invoke($opt, $null)
+$tabs = $opt.Controls | Where-Object { $_ -is [Windows.Forms.TabControl] } | Select-Object -First 1
+$tabs.SelectedIndex = 1
+Pump 300
 Save-Form $opt "options.png"
 $opt.Close()
 
