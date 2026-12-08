@@ -440,7 +440,6 @@ namespace KeeLiveSync
                 foreach (var l in targets.Where(l => keys.ContainsKey(l.Key))) Open(l, keys[l.Key]);
                 // die abgefragte zuerst; wird ihre Abfrage abgebrochen, folgen keine weiteren
                 var ask = targets.Where(l => !keys.ContainsKey(l.Key)).OrderBy(l => isTrigger(l) ? 0 : 1).ToList();
-                if (ask.Count > 0) UnlockStatus.Ask();
                 foreach (var l in ask)
                 {
                     Open(l, null);
