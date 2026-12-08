@@ -10,6 +10,10 @@ Deutsche Fassung von [CHANGELOG.md](CHANGELOG.md), ab Version 0.5.1. Jede Versio
   andere KeePass-Instanzen, etwa ein portables, laufen weiter. „KeePass starten“ gibt es am Ende nur, wenn das
   Setup KeePass selbst geschlossen hat.
 
+### Behoben
+- Windows Hello: Ist KeePass minimiert oder im Infobereich, erscheint die Abfrage in der Mitte des Bildschirms mit dem
+  aktiven Fenster (sonst des Bildschirms mit der Maus) statt links oben.
+
 ## [0.6.0] – 2026-12-06
 
 ### Neu

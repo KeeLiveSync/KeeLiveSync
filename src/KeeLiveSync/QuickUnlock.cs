@@ -35,6 +35,8 @@ namespace KeeLiveSync
         /// <summary>Abgefangene Abfrage, bevor das Hauptfenster sichtbar war (Start von KeePass)</summary>
         private Link _startTrigger;
         private bool _busy;
+        /// <summary>Aktives Fenster, als KeePass den Hauptschlüssel abfragte; bestimmt den Bildschirm der Windows-Hello-Abfrage</summary>
+        private IntPtr _activeWindow;
 
         internal QuickUnlock(MainForm main, SyncEngine engine)
         {
@@ -65,6 +67,7 @@ namespace KeeLiveSync
                 var link = ioc != null ? Links.ByPath(ioc.Path) : null;
                 if (link == null || !link.HelloUnlock || !WindowsHello.Available || !WindowsHello.Has(link)) return;
                 Log.Debug("Hauptschlüssel-Abfrage für „" + link.Name + "“ übernommen (Windows Hello)");
+                _activeWindow = HelloOwner.ActiveWindow;
                 form.Visible = false;
                 form.Opacity = 0;
                 form.DialogResult = DialogResult.Cancel;
@@ -157,6 +160,8 @@ namespace KeeLiveSync
         {
             if (_busy) return;
             _busy = true;
+            var active = _activeWindow != IntPtr.Zero ? _activeWindow : HelloOwner.ActiveWindow;
+            _activeWindow = IntPtr.Zero;
             try
             {
                 bool start = _startPending;
@@ -183,10 +188,11 @@ namespace KeeLiveSync
                 {
                     try
                     {
-                        WindowsHello.Unlock(_main, hello.Count == 1
-                            ? Text.T("KeeLiveSync: „{0}“ entsperren", "KeeLiveSync: unlock \"{0}\"", hello[0].Name)
-                            : Text.Plural(hello.Count, "KeeLiveSync: {0} Datenbank entsperren", "KeeLiveSync: {0} Datenbanken entsperren",
-                                "KeeLiveSync: unlock {0} database", "KeeLiveSync: unlock {0} databases"));
+                        using (var owner = new HelloOwner(_main, active))
+                            WindowsHello.Unlock(owner, hello.Count == 1
+                                ? Text.T("KeeLiveSync: „{0}“ entsperren", "KeeLiveSync: unlock \"{0}\"", hello[0].Name)
+                                : Text.Plural(hello.Count, "KeeLiveSync: {0} Datenbank entsperren", "KeeLiveSync: {0} Datenbanken entsperren",
+                                    "KeeLiveSync: unlock {0} database", "KeeLiveSync: unlock {0} databases"));
                         foreach (var l in hello)
                         {
                             var k = WindowsHello.Load(l);
@@ -397,7 +403,8 @@ namespace KeeLiveSync
             try
             {
                 // Abfrage über dem aktiven Fenster (z. B. den Optionen), sonst erscheint sie dahinter
-                WindowsHello.Unlock((IWin32Window)Form.ActiveForm ?? _main, message);
+                using (var owner = new HelloOwner(Form.ActiveForm ?? _main, HelloOwner.ActiveWindow))
+                    WindowsHello.Unlock(owner, message);
                 WindowsHello.Store(link, db.MasterKey);
                 link.HelloKeyChanged = db.MasterKeyChanged;
                 Links.Upsert(link);

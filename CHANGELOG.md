@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   other KeePass instances, for example a portable one, keep running. "Start KeePass" is offered at the end only if
   Setup closed KeePass itself.
 
+### Fixed
+- Windows Hello: if KeePass is minimized or in the notification area, the prompt appears in the middle of the screen
+  with the active window (otherwise the screen with the mouse pointer) instead of in the top left corner.
+
 ## [0.6.0] – 2026-12-06
 
 ### Added
