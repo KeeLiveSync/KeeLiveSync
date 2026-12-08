@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.1] – 2026-12-08
+
 ### Changed
 - Setup: closes only the KeePass of the selected folder in the current Windows session (like File → Exit);
   other KeePass instances, for example a portable one, keep running. "Start KeePass" is offered at the end only if
@@ -230,7 +232,8 @@ First public version.
 - Update check through KeePass (`keepass.version`).
 - German and English UI.
 
-[Unreleased]: https://github.com/KeeLiveSync/KeeLiveSync/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/KeeLiveSync/KeeLiveSync/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/KeeLiveSync/KeeLiveSync/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/KeeLiveSync/KeeLiveSync/compare/v0.5.2...v0.6.0
 [0.5.2]: https://github.com/KeeLiveSync/KeeLiveSync/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/KeeLiveSync/KeeLiveSync/compare/v0.5.0...v0.5.1
