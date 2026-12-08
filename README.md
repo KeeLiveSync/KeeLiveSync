@@ -117,12 +117,13 @@ Share the database or its folder with **"Can edit"** – without password and wi
 **Personal and shared database together:** open both with KeeLiveSync, each in its own tab. Under
 **Tools → KeeLiveSync → Options → Databases** you set for each linked database:
 
-- **Checkmark: open when KeePass starts** – on for new links. Checked databases open in the order of the list;
-  the top one is then in front. **Move up** and **Move down** change the order. Each person sets this on their
-  own PC, so everyone sees their own passwords first.
+- **Unlock automatically** – on for new links. Checked databases are unlocked when KeePass starts, and after
+  locking they are unlocked together as soon as you unlock one database. Databases without the checkmark remain available as
+  locked tabs; click the tab to unlock one. The top checked database is always unlocked first
+  and is in front at startup; the arrows next to the list change the order. Each person sets this on their own PC, so everyone sees their own passwords first.
 - **Windows Hello** – after the first unlock with the master key, KeeLiveSync offers this once; a click on the box
-  in the Windows Hello column turns it on or off. One Windows Hello confirmation then unlocks all these databases,
-  when KeePass starts and after it was locked; the tab that was active stays active.
+  in the Windows Hello column turns it on or off. One confirmation is then enough for all databases that are
+  unlocked together; KeePass asks for the master keys of the others afterwards. The tab that was active stays active.
 
 The settings work with one linked database, with several, and next to local databases, which KeePass or other
 plugins keep unlocking as before. If you used KeePassWinHello for a linked database, KeeLiveSync takes over its
@@ -263,13 +264,15 @@ Fragt eine Handy-App beim Speichern, ob überschrieben oder zusammengeführt wer
 **Eigene und gemeinsame Datenbank zusammen:** Öffne beide mit KeeLiveSync, jede in ihrem Tab. Unter
 **Extras → KeeLiveSync → Optionen → Datenbanken** stellst du für jede verknüpfte Datenbank ein:
 
-- **Haken: beim Start von KeePass öffnen** – bei neuen Verknüpfungen an. Angehakte Datenbanken öffnen in der
-  Reihenfolge der Liste, die oberste ist danach im Vordergrund. **Nach oben** und **Nach unten** ändern die
-  Reihenfolge. Das stellt jede Person auf ihrem PC ein, so sieht jeder zuerst die eigenen Passwörter.
+- **Automatisch entsperren** – bei neuen Verknüpfungen an. Angehakte Datenbanken werden beim Start von
+  KeePass entsperrt und nach dem Sperren gemeinsam wieder, sobald du eine Datenbank entsperrst. Alle anderen bleiben
+  als gesperrter Tab verfügbar und werden per Klick auf den Tab entsperrt. Die oberste angehakte wird immer
+  zuerst entsperrt und ist beim Start im Vordergrund; die Pfeile neben der Liste ändern die Reihenfolge. Das stellt jede Person auf ihrem PC ein, so sieht jeder zuerst
+  die eigenen Passwörter.
 - **Windows Hello** – nach dem ersten Entsperren mit dem Hauptschlüssel bietet KeeLiveSync das einmal an; ein
-  Klick auf das Kästchen in der Spalte „Windows Hello“ schaltet es ein oder aus. Eine Windows-Hello-Bestätigung
-  entsperrt dann alle diese Datenbanken, beim Start von KeePass und nach dem Sperren; der zuvor aktive Tab bleibt
-  aktiv.
+  Klick auf das Kästchen in der Spalte „Windows Hello“ schaltet es ein oder aus. Eine Bestätigung genügt dann für
+  alle Datenbanken, die gemeinsam entsperrt werden; die Hauptschlüssel der übrigen fragt KeePass danach ab. Der zuvor aktive
+  Tab bleibt aktiv.
 
 Das passt für eine verknüpfte Datenbank, für mehrere und neben lokalen Datenbanken; die entsperren KeePass oder
 andere Plugins wie bisher. Hast du eine verknüpfte Datenbank bisher mit KeePassWinHello entsperrt, übernimmt

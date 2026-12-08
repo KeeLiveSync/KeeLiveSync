@@ -13,11 +13,12 @@ using KeePassLib.Serialization;
 namespace KeeLiveSync
 {
     /// <summary>
-    /// Entsperren mit Windows Hello und Öffnen beim Start für verknüpfte Datenbanken.
-    /// Fragt KeePass den Hauptschlüssel einer Datenbank ab, für die ein Windows-Hello-Schlüssel gespeichert ist, beantwortet
-    /// KeeLiveSync die Abfrage nach einer Windows-Hello-Bestätigung und entsperrt danach alle gesperrten verknüpften
-    /// Datenbanken mit gespeichertem Schlüssel; beim ersten Entsperren nach dem Start öffnet es außerdem die Datenbanken mit „Beim
-    /// Start von KeePass öffnen“. Lokale, nicht verknüpfte Datenbanken bleiben unberührt.
+    /// Entsperren mit Windows Hello und gemeinsames Öffnen der verknüpften Datenbanken.
+    /// Beim Start von KeePass bekommt jede verknüpfte Datenbank einen Tab; die mit Haken in den Optionen („Automatisch
+    /// entsperren“, Link.StartOpen) öffnet KeeLiveSync, die übrigen bleiben gesperrt, bis man ihren Tab anklickt. Entsperrt man
+    /// nach dem Sperren eine Datenbank, folgen alle gesperrten mit Haken: zuerst die mit Windows-Hello-Schlüssel nach einer
+    /// Bestätigung, danach die übrigen über die Abfrage des Hauptschlüssels. Lokale, nicht verknüpfte Datenbanken bleiben
+    /// unberührt.
     /// </summary>
     internal sealed class QuickUnlock
     {
@@ -30,8 +31,6 @@ namespace KeeLiveSync
 
         /// <summary>KeeLiveSync öffnet gerade selbst eine Datenbank (eigene Abfragen nicht abfangen)</summary>
         private volatile bool _opening;
-        /// <summary>Datenbanken mit „Beim Start öffnen“ wurden in dieser Sitzung noch nicht geöffnet</summary>
-        private bool _startPending = true;
         private bool _shown;
         /// <summary>Abgefangene Abfrage, bevor das Hauptfenster sichtbar war (Start von KeePass)</summary>
         private Link _startTrigger;
@@ -42,12 +41,20 @@ namespace KeeLiveSync
         private string _answered;
         /// <summary>Datenbank, die sich mit dem gespeicherten Schlüssel nicht öffnen ließ</summary>
         private string _rejected;
+        /// <summary>Datenbank, für die Windows Hello zuletzt nicht bestätigt wurde; danach erscheint die normale Abfrage</summary>
+        private string _declined;
+        /// <summary>Datenbank, deren Tab beim Sperren aktiv war, wenn AfterLocking einen anderen aktiviert hat (_lockedFront)</summary>
+        private Link _lockedTab;
+        private string _lockedFront;
+        private bool _lockPending;
+        /// <summary>KeePass führt gerade Auto-Type aus</summary>
+        private readonly FieldInfo _autoTyping = typeof(MainForm).GetField("m_bIsAutoTyping", BindingFlags.Instance | BindingFlags.NonPublic);
 
         internal QuickUnlock(MainForm main, SyncEngine engine)
         {
             _main = main;
             _engine = engine;
-            if (_promptIoc == null) Log.Warn("KeyPromptForm.m_ioInfo nicht gefunden – Windows Hello und Öffnen beim Start sind aus");
+            if (_promptIoc == null) Log.Warn("KeyPromptForm.m_ioInfo nicht gefunden – Windows Hello ist aus");
             SetStartDefaults();
             GlobalWindowManager.WindowAdded += OnWindowAdded;
             _main.FileOpened += OnFileOpened;
@@ -116,6 +123,7 @@ namespace KeeLiveSync
                 ForgetIfAllClosed();
                 return;
             }
+            _declined = null;
             CompositeKey key = null;
             bool cancelled = false;
             var window = HelloOwner.ActiveWindow;
@@ -123,9 +131,7 @@ namespace KeeLiveSync
             _busy = true;
             try
             {
-                var hello = Links.Ordered.Where(l => l.HelloUnlock && WindowsHello.Has(l) && (l.Key == link.Key || Locked(l) != null ||
-                    (_startPending && l.StartOpen == true && !IsOpen(l) && File.Exists(l.CachePath)))).ToList();
-                Confirm(hello, window);
+                Confirm(Links.Ordered.Where(l => UsesHello(l) && (l.Key == link.Key || IsDue(l))).ToList(), window);
                 key = WindowsHello.Load(link);
             }
             catch (HelloException ex)
@@ -139,6 +145,7 @@ namespace KeeLiveSync
             }
             if (key == null)
             {
+                _declined = link.Key;
                 ForgetIfAllClosed();
                 if (cancelled && otherProgram)
                 {
@@ -181,12 +188,30 @@ namespace KeeLiveSync
 
         private void OnStarted()
         {
-            if (!_startPending) return;
-            // gestartet mit gesperrten Datenbanken (KeePass-Option „Minimiert und gesperrt starten“): erst beim Entsperren
-            if (_startTrigger == null && _main.DocumentManager.Documents.Any(d => _main.IsFileLocked(d))) return;
+            // gestartet mit gesperrten Datenbanken (KeePass-Option „Minimiert und gesperrt starten“): erst beim Entsperren öffnen
+            bool startLocked = _startTrigger == null && _main.DocumentManager.Documents.Any(d => _main.IsFileLocked(d));
             var trigger = _startTrigger;
             _startTrigger = null;
-            Run(trigger);
+            try
+            {
+                AddLockedTabs();
+                if (!startLocked) Run(trigger);
+                // Tabs entstehen nicht zuverlässig in der Öffnungsreihenfolge (KeePass verwendet z. B. den leeren Start-Tab)
+                SortTabs(_main, !startLocked);
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Öffnen beim Start von KeePass", ex);
+            }
+        }
+
+        /// <summary>Gesperrten Tab für jede verknüpfte Datenbank ohne Tab anlegen, wie KeePass mit „Minimiert und gesperrt starten“</summary>
+        private void AddLockedTabs()
+        {
+            var missing = Links.Ordered.Where(l => !IsOpen(l) && File.Exists(l.CachePath)).ToList();
+            if (missing.Count == 0) return;
+            foreach (var l in missing) _main.DocumentManager.CreateNewDocument(false).LockedIoc = IOConnectionInfo.FromPath(l.CachePath);
+            _main.UpdateUI(true, null, true, null, true, null, false);
         }
 
         private void OnFileOpened(object sender, FileOpenedEventArgs e)
@@ -203,26 +228,84 @@ namespace KeeLiveSync
                     WindowsHello.Remove(link);
                     _rejected = null;
                 }
-                Action after = () => AfterOpened(link, db);
-                if (_busy) _afterRun.Add(after);
-                else _main.BeginInvoke(after);
                 if (_answered == link.Key)
                 {
                     _answered = null;
                     Log.Info("Mit Windows Hello entsperrt: " + link.Name);
-                    _main.BeginInvoke(new Action(() => Run(null, link)));
-                    return;
                 }
             }
-            if (_startPending && _shown && !_opening)
+            // selbst einen anderen Tab entsperrt: dort bleiben
+            if (!_opening && (link == null || link.Key != _lockedFront)) _lockedTab = null;
+            bool declined = link != null && _declined == link.Key;
+            _declined = null;
+            bool rest = _shown && !_opening && !_busy &&
+                Links.Ordered.Any(l => (link == null || l.Key != link.Key) && IsDue(l) && !(declined && UsesHello(l)));
+            if (link != null)
             {
-                // Datenbank selbst entsperrt (z. B. nach „Minimiert und gesperrt starten“), Öffnen beim Start steht noch aus
-                _main.BeginInvoke(new Action(() => { if (_startPending) Run(null); }));
+                Action after = () => AfterOpened(link, db);
+                if (_busy || rest) _afterRun.Add(after);
+                else _main.BeginInvoke(after);
             }
+            if (rest) RunRest(db, declined);
+        }
+
+        /// <summary>
+        /// Übrige Datenbanken öffnen, sobald KeePass die erste fertig geöffnet hat; UnlockStatus gilt ab sofort. Hat Auto-Type
+        /// das Entsperren angestoßen, erst nach dem Tippen, sonst landet der Text in einer Abfrage.
+        /// </summary>
+        /// <param name="first">gerade geöffnete Datenbank; sie bleibt im Vordergrund</param>
+        /// <param name="declined">Windows Hello wurde dafür nicht bestätigt: nicht gleich noch einmal fragen</param>
+        private void RunRest(PwDatabase first, bool declined)
+        {
+            UnlockStatus.Begin();
+            Action run = () =>
+            {
+                if (first.IsOpen) Run(null, first, declined);
+                else
+                {
+                    UnlockStatus.End();
+                    FlushAfterRun();
+                }
+            };
+            try
+            {
+                _main.BeginInvoke(new Action(() =>
+                {
+                    if (!IsAutoTyping)
+                    {
+                        run();
+                        return;
+                    }
+                    EventHandler idle = null;
+                    idle = (s, e) =>
+                    {
+                        if (IsAutoTyping) return;
+                        Application.Idle -= idle;
+                        run();
+                    };
+                    Application.Idle += idle;
+                }));
+            }
+            catch (InvalidOperationException)
+            {
+                // KeePass wird gerade beendet
+                UnlockStatus.End();
+            }
+        }
+
+        private bool IsAutoTyping
+        {
+            get { return _autoTyping != null && (bool)_autoTyping.GetValue(_main); }
         }
 
         /// <summary>Nach dem Öffnen fällige Schritte, die bis zum Ende von Run warten</summary>
         private readonly List<Action> _afterRun = new List<Action>();
+
+        private void FlushAfterRun()
+        {
+            foreach (var a in _afterRun) _main.BeginInvoke(a);
+            _afterRun.Clear();
+        }
 
         /// <summary>Hauptschlüssel geändert und gespeichert: gespeicherten Windows-Hello-Schlüssel erneuern</summary>
         private void OnFileSaved(object sender, FileSavedEventArgs e)
@@ -245,6 +328,37 @@ namespace KeeLiveSync
             // KeePassWinHello legt beim Sperren und Schließen erneut einen Schlüssel ab; KeeLiveSync übernimmt diese Datenbank
             if (link != null && link.HelloUnlock) RemoveWinHelloKey(e.IOConnectionInfo.Path, link);
             ForgetIfAllClosed();
+            if ((e.Flags & FileEventFlags.Locking) == 0 || _lockPending) return;
+            // KeePass markiert die Tabs erst nach diesem Ereignis als gesperrt
+            _lockPending = true;
+            _main.BeginInvoke(new Action(AfterLocking));
+        }
+
+        /// <summary>
+        /// KeePass fragt beim Entsperren zuerst nach dem aktiven Tab. Nach dem Sperren deshalb die oberste Datenbank mit Haken
+        /// „Automatisch entsperren“ aktivieren; nach dem Entsperren ist wieder der vorherige Tab aktiv, wenn er offen ist.
+        /// War eine lokale Datenbank aktiv, bleibt sie es.
+        /// </summary>
+        private void AfterLocking()
+        {
+            _lockPending = false;
+            _lockedTab = null;
+            _lockedFront = null;
+            try
+            {
+                var active = _main.DocumentManager.ActiveDocument;
+                if (active == null || !_main.IsFileLocked(active)) return;
+                var tab = Links.ByPath(active.LockedIoc.Path);
+                var front = Links.Ordered.FirstOrDefault(IsDue);
+                if (tab == null || front == null || tab.Key == front.Key) return;
+                _main.MakeDocumentActive(Locked(front));
+                _lockedTab = tab;
+                _lockedFront = front.Key;
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Tab nach dem Sperren nicht gewechselt", ex);
+            }
         }
 
         /// <summary>Tresor verschließen, wenn keine verknüpfte Datenbank mehr entsperrt ist</summary>
@@ -259,41 +373,50 @@ namespace KeeLiveSync
 
         #region Entsperren und Öffnen
 
-        /// <summary>
-        /// Eine Windows-Hello-Bestätigung für alle Datenbanken, die jetzt zu öffnen oder zu entsperren sind:
-        /// die abgefragte (trigger), beim ersten Mal die mit „Beim Start öffnen“ und alle gesperrten verknüpften Datenbanken
-        /// mit gespeichertem Schlüssel. Danach ist die abgefragte aktiv, beim Start die vorderste in der Reihenfolge.
-        /// </summary>
-        /// <param name="front">bereits entsperrte Datenbank, die danach aktiv sein soll</param>
-        private void Run(Link trigger, Link front = null)
+        /// <summary>Gesperrt und mit Haken „Automatisch entsperren“</summary>
+        private bool IsDue(Link l)
         {
-            if (_busy) return;
+            return l.StartOpen == true && Locked(l) != null && File.Exists(l.CachePath);
+        }
+
+        private static bool UsesHello(Link l)
+        {
+            return l.HelloUnlock && WindowsHello.Available && WindowsHello.Has(l);
+        }
+
+        /// <summary>
+        /// Die abgefragte Datenbank (trigger) und alle gesperrten mit Haken öffnen: zuerst die mit Windows-Hello-Schlüssel
+        /// nach einer gemeinsamen Bestätigung, danach die übrigen über die Abfrage von KeePass. Ohne Bestätigung bleiben
+        /// die mit Windows Hello gesperrt, die abgefragte öffnet KeePass dann über die normale Abfrage.
+        /// </summary>
+        /// <param name="first">bereits geöffnete Datenbank, die danach aktiv sein soll; UnlockStatus.Begin ist dann schon aufgerufen</param>
+        /// <param name="declined">Windows Hello nicht abfragen</param>
+        private void Run(Link trigger, PwDatabase first = null, bool declined = false)
+        {
+            bool announced = first != null;
+            Action done = () =>
+            {
+                if (!announced) return;
+                announced = false;
+                UnlockStatus.End();
+            };
+            if (_busy)
+            {
+                done();
+                return;
+            }
             _busy = true;
             var active = _activeWindow != IntPtr.Zero ? _activeWindow : HelloOwner.ActiveWindow;
             _activeWindow = IntPtr.Zero;
             try
             {
-                bool start = _startPending;
-                _startPending = false;
-                var all = Links.Ordered;
-                var targets = new List<Link>();
-                Action<Link> add = l =>
-                {
-                    if (l != null && !targets.Any(t => t.Key == l.Key)) targets.Add(l);
-                };
-                if (start)
-                {
-                    foreach (var l in all.Where(l => l.StartOpen == true && !IsOpen(l))) add(l);
-                    if (trigger != null) add(trigger);
-                }
-                else add(trigger);
-                foreach (var l in all.Where(l => l.HelloUnlock && Locked(l) != null && WindowsHello.Has(l))) add(l);
-                targets.RemoveAll(l => !File.Exists(l.CachePath) && Locked(l) == null);
+                Func<Link, bool> isTrigger = l => trigger != null && l.Key == trigger.Key;
+                var targets = Links.Ordered.Where(l => isTrigger(l) || IsDue(l)).ToList();
                 if (targets.Count == 0) return;
 
                 var keys = new Dictionary<string, CompositeKey>();
-                var hello = targets.Where(l => l.HelloUnlock && WindowsHello.Has(l)).ToList();
-                if (hello.Count > 0 && WindowsHello.Available)
+                var hello = targets.Where(UsesHello).ToList();
+                if (hello.Count > 0 && !declined)
                 {
                     try
                     {
@@ -307,42 +430,40 @@ namespace KeeLiveSync
                     catch (HelloException ex)
                     {
                         LogFailure(ex);
-                        // nur die abgefragte Datenbank mit der normalen Abfrage; die übrigen beim nächsten Entsperren
-                        _startPending = start;
-                        if (trigger != null) Open(trigger, null);
-                        return;
+                        declined = true;
                     }
                 }
+                if (declined) targets.RemoveAll(l => !isTrigger(l) && hello.Contains(l));
 
-                foreach (var l in targets)
+                if (!announced) UnlockStatus.Begin();
+                announced = true;
+                foreach (var l in targets.Where(l => keys.ContainsKey(l.Key))) Open(l, keys[l.Key]);
+                // die abgefragte zuerst; wird ihre Abfrage abgebrochen, folgen keine weiteren
+                var ask = targets.Where(l => !keys.ContainsKey(l.Key)).OrderBy(l => isTrigger(l) ? 0 : 1).ToList();
+                if (ask.Count > 0) UnlockStatus.Ask();
+                foreach (var l in ask)
                 {
-                    CompositeKey key;
-                    keys.TryGetValue(l.Key, out key);
-                    bool wanted = l.Key == (trigger != null ? trigger.Key : null) || (start && l.StartOpen == true && Locked(l) == null);
-                    // gesperrte Datenbanken ohne gespeicherten Schlüssel bleiben gesperrt, bis man sie selbst entsperrt
-                    if (key == null && !wanted) continue;
-                    Open(l, key);
+                    Open(l, null);
+                    if (isTrigger(l) && Document(l) == null) break;
                 }
+                done();
 
-                if (start)
-                {
-                    // Tabs entstehen nicht zuverlässig in der Öffnungsreihenfolge (KeePass verwendet z. B. den leeren Start-Tab)
-                    SortTabs(_main, true);
-                    return;
-                }
-                var shown = trigger ?? front;
-                var doc = shown != null ? Document(shown) : null;
+                if (trigger != null && trigger.Key != _lockedFront) _lockedTab = null;
+                var before = _lockedTab != null ? Document(_lockedTab) : null;
+                _lockedTab = null;
+                var doc = before ?? (trigger != null ? Document(trigger)
+                    : first != null && first.IsOpen ? _main.DocumentManager.FindDocument(first) : null);
                 if (doc != null && _main.DocumentManager.ActiveDocument != doc) _main.MakeDocumentActive(doc);
             }
             catch (Exception ex)
             {
-                Log.Error("Entsperren mit Windows Hello fehlgeschlagen", ex);
+                Log.Error("Öffnen der verknüpften Datenbanken fehlgeschlagen", ex);
             }
             finally
             {
+                done();
                 _busy = false;
-                foreach (var a in _afterRun) _main.BeginInvoke(a);
-                _afterRun.Clear();
+                FlushAfterRun();
             }
         }
 
@@ -571,14 +692,14 @@ namespace KeeLiveSync
                 RecreateTabs.Invoke(main, null);
                 Log.Debug("Tabs nach der Reihenfolge der Optionen sortiert");
             }
-            // die vorderste geöffnete verknüpfte Datenbank mit „Beim Start öffnen“ in den Vordergrund
+            // die vorderste geöffnete verknüpfte Datenbank mit Haken „Automatisch entsperren“ in den Vordergrund
             var front = sorted.FirstOrDefault(d => d.Database != null && d.Database.IsOpen && order[rank(d)].StartOpen == true);
             if (front != null) main.MakeDocumentActive(front);
             else if (changed) SelectTab.Invoke(main, null);
         }
 
         /// <summary>
-        /// Verknüpfungen ohne Festlegung (vor KeeLiveSync 0.6.0): „Beim Start öffnen“ nur für die Datenbank, die KeePass
+        /// Verknüpfungen ohne Festlegung (vor KeeLiveSync 0.6.0): automatisch entsperren nur die Datenbank, die KeePass
         /// als zuletzt verwendete ohnehin öffnet; so bleibt der Start wie bisher
         /// </summary>
         private static void SetStartDefaults()
@@ -594,7 +715,7 @@ namespace KeeLiveSync
 
         /// <summary>
         /// Beim Beenden: KeePass öffnet beim nächsten Start die zuletzt verwendete Datenbank. Ist das eine verknüpfte,
-        /// wird dort die vorderste mit „Beim Start öffnen“ eingetragen, sonst keine; so steht sie im ersten Tab, und
+        /// wird dort die vorderste mit Haken „Automatisch entsperren“ eingetragen, sonst keine; so steht sie im ersten Tab, und
         /// KeePass öffnet keine verknüpfte Datenbank, die nicht geöffnet werden soll. Eine lokale bleibt eingetragen.
         /// </summary>
         internal static void RememberFront()
@@ -615,6 +736,7 @@ namespace KeeLiveSync
             Log.Info("Windows Hello eingeschaltet, Schlüssel folgt beim nächsten Entsperren: " + link.Name);
         }
 
+        /// <summary>Haken „Automatisch entsperren“: beim Start von KeePass und nach dem Sperren</summary>
         internal static void SetOpenAtStart(Link link, bool on)
         {
             link.StartOpen = on;

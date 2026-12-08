@@ -5,6 +5,18 @@ Deutsche Fassung von [CHANGELOG.md](CHANGELOG.md), ab Version 0.5.1. Jede Versio
 
 ## [Unreleased]
 
+### Neu
+- Andere Plugins erkennen, ob KeeLiveSync nach dem Entsperren noch Datenbanken öffnet (`KeeLiveSync.UnlockStatus`);
+  KeePassFerry kann damit auf die letzte warten, bevor es nach einem Passkey sucht.
+
+### Geändert
+- Optionen: Der Haken hat jetzt eine eigene Spalte **Automatisch entsperren** und gilt auch nach
+  dem Sperren: Beim Entsperren einer Datenbank werden alle angehakten entsperrt, zuerst die mit Windows Hello; danach
+  fragt KeePass die Hauptschlüssel der übrigen ab. Zuerst kommt die oberste angehakte Datenbank, egal welcher
+  verknüpfte Tab beim Sperren aktiv war.
+- Verknüpfte Datenbanken ohne Haken bleiben als gesperrter Tab verfügbar und werden per Klick auf den Tab entsperrt. Wird
+  eine Datenbank nicht mehr benötigt, lässt sich die Verknüpfung in den Optionen lösen.
+
 ## [0.6.1] – 2026-12-08
 
 ### Geändert

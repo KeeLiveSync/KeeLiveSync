@@ -28,7 +28,6 @@ namespace KeeLiveSync.UI
         private readonly Label _linkHelp;
         private readonly Button _moveUp;
         private readonly Button _moveDown;
-        private bool _filling;
 
         /// <summary>Gewähltes Update; KeeLiveSync startet das Setup erst nach dem Schließen der Optionen</summary>
         internal UpdateInfo InstallRequested { get; private set; }
@@ -52,7 +51,7 @@ namespace KeeLiveSync.UI
             StartPosition = FormStartPosition.CenterParent;
             AutoScaleMode = AutoScaleMode.Dpi;
             AutoScaleDimensions = new SizeF(96F, 96F);
-            ClientSize = new Size(700, 572);
+            ClientSize = new Size(760, 572);
             Font = Theme.UiFont(9.75f);
             BackColor = Color.White;
 
@@ -114,21 +113,15 @@ namespace KeeLiveSync.UI
 
             var hLinks = Section(Text_("Verknüpfte Datenbanken", "Linked databases"), 222);
             _links = NewList(new Point(22, 250), new Size(576, 130));
-            // Haken = beim Start öffnen; Reihenfolge der Liste = Reihenfolge der Tabs beim Start
-            _links.CheckBoxes = true;
-            _links.Columns.Add(Text_("Datenbank", "Database"), 180);
-            _links.Columns.Add(Text_("Konto", "Account"), 140);
-            _links.Columns.Add("Windows Hello", 100);
+            // Reihenfolge der Liste = Reihenfolge der Tabs beim Start
+            _links.ShowItemToolTips = true;
+            _links.Columns.Add(Text_("Datenbank", "Database"));
+            _links.Columns.Add(Text_("Konto", "Account"));
+            _links.Columns.Add(Text_("Automatisch entsperren", "Unlock automatically"));
+            _links.Columns.Add("Windows Hello");
             _links.Columns.Add(Text_("Abgeglichen", "Synced"), 100);
             _links.SelectedIndexChanged += (s, e) => UpdateLinkButtons();
-            _links.ItemChecked += (s, e) =>
-            {
-                var l = e.Item.Tag as Link;
-                if (_filling || l == null || (l.StartOpen == true) == e.Item.Checked) return;
-                QuickUnlock.SetOpenAtStart(l, e.Item.Checked);
-                UpdateLinkHelp();
-            };
-            // Spalte „Windows Hello“: Kästchen, ein Klick schaltet um
+            // Spalten „Automatisch entsperren“ und „Windows Hello“: Kästchen, ein Klick schaltet um
             _links.OwnerDraw = true;
             _links.DrawColumnHeader += (s, e) => e.DrawDefault = true;
             _links.DrawItem += (s, e) => e.DrawDefault = false;
@@ -138,19 +131,34 @@ namespace KeeLiveSync.UI
             _links.MouseClick += (s, e) =>
             {
                 var hit = _links.HitTest(e.Location);
-                if (e.Button != MouseButtons.Left || hit.Item == null || hit.Item.SubItems.IndexOf(hit.SubItem) != HelloColumn) return;
-                var l = hit.Item.Tag as Link;
-                if (l != null && (l.HelloUnlock || WindowsHello.Available)) ChangeHello(l, !l.HelloUnlock);
+                var l = hit.Item != null ? hit.Item.Tag as Link : null;
+                if (e.Button != MouseButtons.Left || l == null) return;
+                int column = hit.Item.SubItems.IndexOf(hit.SubItem);
+                if (column == AutoUnlockColumn) ToggleAutoUnlock(l);
+                else if (column == HelloColumn && (l.HelloUnlock || WindowsHello.Available)) ChangeHello(l, !l.HelloUnlock);
+            };
+            // Leertaste: „Automatisch entsperren“ der markierten Datenbank
+            _links.KeyDown += (s, e) =>
+            {
+                if (e.KeyCode != Keys.Space || SelectedLink == null) return;
+                e.Handled = true;
+                ToggleAutoUnlock(SelectedLink);
             };
             _unlink = new Button { Location = new Point(22, 388), Size = new Size(170, 32), Text = Text_("Verknüpfung lösen …", "Unlink …"), Enabled = false };
             Theme.Secondary(_unlink);
             _unlink.Click += (s, e) => Unlink();
-            _moveUp = new Button { Size = new Size(108, 32), Text = Text_("Nach oben", "Move up"), Enabled = false };
+            _moveUp = new Button { Size = new Size(32, 32), Text = "▲", AccessibleName = Text_("Nach oben", "Move up"), Enabled = false };
             Theme.Secondary(_moveUp);
             _moveUp.Click += (s, e) => MoveLink(-1);
-            _moveDown = new Button { Size = new Size(108, 32), Text = Text_("Nach unten", "Move down"), Enabled = false };
+            _moveDown = new Button { Size = new Size(32, 32), Text = "▼", AccessibleName = Text_("Nach unten", "Move down"), Enabled = false };
             Theme.Secondary(_moveDown);
             _moveDown.Click += (s, e) => MoveLink(1);
+            _moveUp.Font = _moveDown.Font = Theme.UiFont(8f);
+            _moveUp.Padding = _moveDown.Padding = Padding.Empty;
+            var tips = new ToolTip();
+            tips.SetToolTip(_moveUp, _moveUp.AccessibleName);
+            tips.SetToolTip(_moveDown, _moveDown.AccessibleName);
+            Disposed += (s, e) => tips.Dispose();
 
             var hNotify = Section(Text_("Abgleich", "Sync"), 436);
             _autoSave = new CheckBox
@@ -209,7 +217,7 @@ namespace KeeLiveSync.UI
             Theme.Secondary(openLog);
             openLog.Click += (s, e) => OpenLogFolder();
 
-            var footer = new Panel { Location = new Point(0, 518), Size = new Size(700, 54), BackColor = Theme.Surface };
+            var footer = new Panel { Location = new Point(0, 518), Size = new Size(760, 54), BackColor = Theme.Surface };
             var version = new Label
             {
                 AutoSize = true, Location = new Point(22, 18), ForeColor = Theme.Muted,
@@ -222,22 +230,22 @@ namespace KeeLiveSync.UI
                 LinkBehavior = LinkBehavior.HoverUnderline
             };
             notes.LinkClicked += (s, e) => Updater.OpenReleaseNotes(Updater.Current);
-            var close = new Button { Location = new Point(570, 10), Size = new Size(108, 34), Text = Text_("Schließen", "Close"), DialogResult = DialogResult.OK };
+            var close = new Button { Location = new Point(630, 10), Size = new Size(108, 34), Text = Text_("Schließen", "Close"), DialogResult = DialogResult.OK };
             Theme.Primary(close);
             footer.Controls.AddRange(new Control[] { version, notes, close });
             AcceptButton = close;
             CancelButton = close;
 
             // Reiter: Konten · Datenbanken · Einstellungen (Positionen relativ zum Reiter)
-            var tabs = new TabControl { Location = new Point(12, 76), Size = new Size(676, 430), Padding = new Point(14, 5) };
+            var tabs = new TabControl { Location = new Point(12, 76), Size = new Size(736, 430), Padding = new Point(14, 5) };
             var pAccounts = Page(Text_("Konten", "Accounts"));
             var pLinks = Page(Text_("Datenbanken", "Databases"));
             var pSettings = Page(Text_("Einstellungen", "Settings"));
             tabs.TabPages.AddRange(new[] { pAccounts, pLinks, pSettings });
 
             hAccounts.Location = new Point(10, 12);
-            addAccount.Location = new Point(660 - addAccount.Width, 40);
-            _signOut.Location = new Point(660 - _signOut.Width, 78);
+            addAccount.Location = new Point(720 - addAccount.Width, 40);
+            _signOut.Location = new Point(720 - _signOut.Width, 78);
             _accounts.Location = new Point(12, 40);
             _accounts.Size = new Size(addAccount.Left - 12 - 12, 344);
             _accounts.Columns[0].Width = _accounts.Width - 24;
@@ -245,20 +253,26 @@ namespace KeeLiveSync.UI
 
             hLinks.Location = new Point(10, 12);
             _links.Location = new Point(12, 40);
-            _moveUp.Location = new Point(660 - _moveUp.Width, 40);
-            _moveDown.Location = new Point(660 - _moveDown.Width, 78);
+            _moveUp.Location = new Point(720 - _moveUp.Width, 40);
+            _moveDown.Location = new Point(720 - _moveDown.Width, 78);
             _links.Size = new Size(_moveUp.Left - 8 - 12, 170);
+            // Kästchen-Spalten so breit wie ihre Überschrift, Datenbank und Konto teilen sich den Rest (ohne Bildlaufleiste)
+            foreach (int c in new[] { AutoUnlockColumn, HelloColumn })
+                _links.Columns[c].Width = TextRenderer.MeasureText(_links.Columns[c].Text, Font).Width + 12;
+            int free = _links.Width - 22 - _links.Columns[AutoUnlockColumn].Width - _links.Columns[HelloColumn].Width - _links.Columns[4].Width;
+            _links.Columns[0].Width = free * 11 / 20;
+            _links.Columns[1].Width = free - _links.Columns[0].Width;
             _unlink.Location = new Point(12, 218);
             var hLinkHelp = Section(Text_("So wirken die Einstellungen", "How the settings work"), 264);
             hLinkHelp.Left = 10;
-            _linkHelp = new Label { AutoSize = false, Location = new Point(12, 292), Size = new Size(648, 104), ForeColor = Theme.Muted };
+            _linkHelp = new Label { AutoSize = false, Location = new Point(12, 292), Size = new Size(708, 104), ForeColor = Theme.Muted };
             pLinks.Controls.AddRange(new Control[] { hLinks, _links, _moveUp, _moveDown, _unlink, hLinkHelp, _linkHelp });
 
             Place(hNotify, 12); Place(_autoSave, 40); Place(_notify, 68);
             Place(hHello, 108); Place(_helloInfo, 136); Place(_helloRemove, 136);
             Place(hUpdates, 192); Place(_checkUpdates, 220); Place(updateInfo, 244); Place(_checkNow, 226);
             Place(hDebug, 276); Place(_debug, 304); Place(_debugInfo, 328); Place(openLog, 310);
-            _helloRemove.Left = _checkNow.Left = openLog.Left = 660 - _checkNow.Width;
+            _helloRemove.Left = _checkNow.Left = openLog.Left = 720 - _checkNow.Width;
             updateInfo.Width = _debugInfo.Width = _checkNow.Left - updateInfo.Left - 8;
             _helloInfo.Width = _helloRemove.Left - _helloInfo.Left - 8;
             pSettings.Controls.AddRange(new Control[]
@@ -291,13 +305,20 @@ namespace KeeLiveSync.UI
             return _engine.Sessions.FirstOrDefault(s => s.Link.Key == l.Key && s.Db.IsOpen);
         }
 
-        private const int HelloColumn = 2;
+        private const int AutoUnlockColumn = 2;
+        private const int HelloColumn = 3;
 
-        /// <summary>Zellen der Datenbankliste; die Spalte „Windows Hello“ zeigt ein Kästchen</summary>
+        private void ToggleAutoUnlock(Link l)
+        {
+            QuickUnlock.SetOpenAtStart(l, l.StartOpen != true);
+            RefreshLinks();
+        }
+
+        /// <summary>Zellen der Datenbankliste; „Automatisch entsperren“ und „Windows Hello“ zeigen ein Kästchen in der Mitte</summary>
         private void DrawLinkCell(object sender, DrawListViewSubItemEventArgs e)
         {
             var l = e.Item.Tag as Link;
-            if (e.ColumnIndex != HelloColumn || l == null)
+            if ((e.ColumnIndex != HelloColumn && e.ColumnIndex != AutoUnlockColumn) || l == null)
             {
                 e.DrawDefault = true;
                 return;
@@ -306,15 +327,16 @@ namespace KeeLiveSync.UI
             bool focused = selected && _links.Focused;
             Color back = focused ? SystemColors.Highlight : selected ? SystemColors.Control : _links.BackColor;
             using (var b = new SolidBrush(back)) e.Graphics.FillRectangle(b, e.Bounds);
-            if (!l.HelloUnlock && !WindowsHello.Available)
+            bool on = e.ColumnIndex == HelloColumn ? l.HelloUnlock : l.StartOpen == true;
+            if (e.ColumnIndex == HelloColumn && !on && !WindowsHello.Available)
             {
                 TextRenderer.DrawText(e.Graphics, "–", _links.Font, e.Bounds, focused ? SystemColors.HighlightText : _links.ForeColor,
-                    TextFormatFlags.VerticalCenter | TextFormatFlags.Left);
+                    TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter);
                 return;
             }
             var size = CheckBoxRenderer.GetGlyphSize(e.Graphics, System.Windows.Forms.VisualStyles.CheckBoxState.UncheckedNormal);
-            var at = new Point(e.Bounds.Left + 6, e.Bounds.Top + (e.Bounds.Height - size.Height) / 2);
-            CheckBoxRenderer.DrawCheckBox(e.Graphics, at, l.HelloUnlock
+            var at = new Point(e.Bounds.Left + (e.Bounds.Width - size.Width) / 2, e.Bounds.Top + (e.Bounds.Height - size.Height) / 2);
+            CheckBoxRenderer.DrawCheckBox(e.Graphics, at, on
                 ? System.Windows.Forms.VisualStyles.CheckBoxState.CheckedNormal
                 : System.Windows.Forms.VisualStyles.CheckBoxState.UncheckedNormal);
         }
@@ -353,12 +375,12 @@ namespace KeeLiveSync.UI
         private void UpdateLinkHelp()
         {
             _linkHelp.Text = (_links.Items.Count > 1
-                    ? Text_("Beim Start: Angehakte Datenbanken öffnen beim Start von KeePass in der Reihenfolge der Liste, die oberste ist danach im Vordergrund. „Nach oben“ und „Nach unten“ ändern die Reihenfolge.",
-                        "At startup: checked databases open when KeePass starts, in the order of the list; the top one is then in front. \"Move up\" and \"Move down\" change the order.")
-                    : Text_("Beim Start: Ist die Datenbank angehakt, öffnet KeeLiveSync sie beim Start von KeePass.",
-                        "At startup: if the database is checked, KeeLiveSync opens it when KeePass starts.")) + Environment.NewLine +
-                Text_("Windows Hello: Eine Bestätigung mit Gesicht, Fingerabdruck oder PIN entsperrt alle Datenbanken mit Haken in dieser Spalte, beim Start und nach dem Sperren.",
-                    "Windows Hello: one confirmation with face, fingerprint or PIN unlocks all databases checked in this column, at startup and after locking.");
+                    ? Text_("Automatisch entsperren: Angehakte Datenbanken werden beim Start von KeePass und nach dem Sperren gemeinsam entsperrt. Alle anderen bleiben als gesperrter Tab verfügbar, ein Klick auf den Tab entsperrt sie. Die oberste angehakte Datenbank wird immer zuerst entsperrt.",
+                        "Unlock automatically: checked databases are unlocked together when KeePass starts and after it was locked. All others remain available as locked tabs; click a tab to unlock it. The top checked database is always unlocked first.")
+                    : Text_("Automatisch entsperren: Ist die Datenbank angehakt, wird sie beim Start von KeePass und nach dem Sperren mit entsperrt. Andernfalls bleibt sie als gesperrter Tab verfügbar, ein Klick auf den Tab entsperrt sie.",
+                        "Unlock automatically: if checked, the database is unlocked when KeePass starts and after it was locked. Otherwise it remains available as a locked tab; click the tab to unlock it.")) + Environment.NewLine +
+                Text_("Windows Hello: Gesicht, Fingerabdruck oder PIN ersetzen die Eingabe des Hauptschlüssels. Eine Bestätigung genügt für alle Datenbanken, die gemeinsam entsperrt werden.",
+                    "Windows Hello: face, fingerprint or PIN instead of the master key; one confirmation is enough for all databases that are unlocked together.");
         }
 
         /// <summary>Liste neu füllen, Markierung behalten</summary>
@@ -483,19 +505,19 @@ namespace KeeLiveSync.UI
                 _accounts.SmallImageList.Images.Add(a.Id, Theme.Avatar(a.Initials, _accounts.SmallImageList.ImageSize.Width));
                 _accounts.Items.Add(new ListViewItem(a.Name + "  ·  " + a.Display + (a.DriveType == "business" ? "  ·  Business" : ""), a.Id) { Tag = a });
             }
-            _filling = true;
             _links.Items.Clear();
             foreach (var l in Links.Ordered)
             {
                 var acc = Accounts.Find(l.AccountId);
-                var lvi = new ListViewItem(l.Name) { Tag = l, Checked = l.StartOpen == true };
+                var lvi = new ListViewItem(l.Name) { Tag = l };
                 lvi.SubItems.Add(acc != null ? acc.Display : Text_("(abgemeldet)", "(signed out)"));
+                lvi.ToolTipText = l.Name + Environment.NewLine + lvi.SubItems[1].Text;
+                lvi.SubItems.Add(l.StartOpen == true ? Text_("an", "On") : Text_("aus", "Off"));
                 lvi.SubItems.Add(l.HelloUnlock ? Text_("an", "On") : WindowsHello.Available ? Text_("aus", "Off") : "–");
                 lvi.SubItems.Add(l.LocalDirty ? Text_("Upload ausstehend", "Upload pending") : KeeLiveSync.Text.Ago(l.LastSync));
                 _links.Items.Add(lvi);
                 if (l.Key == _selectKey) lvi.Selected = true;
             }
-            _filling = false;
             _selectKey = null;
             UpdateLinkHelp();
             _signOut.Enabled = false;

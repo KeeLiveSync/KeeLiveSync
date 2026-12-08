@@ -125,9 +125,8 @@ $guestBtn.Visible = $true; $guestBtn.BringToFront()
 Save-Form $open "open-guest.png"
 $open.Close()
 
-# 3) Optionen, Reiter „Datenbanken“ (Beispiel-Verknüpfungen; _filling verhindert, dass Haken in links.json landen)
+# 3) Optionen, Reiter „Datenbanken“ (Beispiel-Verknüpfungen)
 $opt = $asm.GetType("KeeLiveSync.UI.OptionsForm").GetConstructors($F)[0].Invoke(@($engine, $null, $null))
-Set-Field $opt "_filling" $true
 Show-Offscreen $opt
 $acc = Get-Field $opt "_accounts"
 $acc.Items.Clear(); $acc.SmallImageList.Images.Clear()
@@ -142,8 +141,8 @@ foreach ($row in @(@("Family.kdbx", 1, $true, $true, "alex.morgan@example.com"),
     $linkType.GetProperty("HelloUnlock").SetValue($l, $row[3])
     $lvi = New-Object Windows.Forms.ListViewItem($row[0])
     $lvi.Tag = $l
-    $lvi.Checked = $row[2]
     [void]$lvi.SubItems.Add($row[4])
+    [void]$lvi.SubItems.Add($(if ($row[2]) { T "an" "On" } else { T "aus" "Off" }))
     [void]$lvi.SubItems.Add($(if ($row[3]) { T "an" "On" } else { T "aus" "Off" }))
     [void]$lvi.SubItems.Add((Ago ([DateTime]::Now.AddMinutes(-$row[1]))))
     [void]$links.Items.Add($lvi)

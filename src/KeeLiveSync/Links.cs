@@ -27,7 +27,7 @@ namespace KeeLiveSync
         public bool HelloAsked { get; set; }
         /// <summary>Änderungszeit des Hauptschlüssels beim Speichern für Windows Hello (neuer Hauptschlüssel → neu speichern)</summary>
         public DateTime HelloKeyChanged { get; set; }
-        /// <summary>Beim Start von KeePass öffnen (neue Verknüpfungen: an; null: noch nicht festgelegt, siehe QuickUnlock)</summary>
+        /// <summary>Automatisch entsperren, beim Start von KeePass und nach dem Sperren; sonst bleibt ihr Tab gesperrt (neue Verknüpfungen: an; null: noch nicht festgelegt, siehe QuickUnlock)</summary>
         public bool? StartOpen { get; set; }
         /// <summary>Platz in der Reihenfolge beim Start (kleiner = weiter vorne; die vorderste ist im Vordergrund)</summary>
         public int StartOrder { get; set; }
