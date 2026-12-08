@@ -13,6 +13,11 @@ Deutsche Fassung von [CHANGELOG.md](CHANGELOG.md), ab Version 0.5.1. Jede Versio
 ### Behoben
 - Windows Hello: Ist KeePass minimiert oder im Infobereich, erscheint die Abfrage in der Mitte des Bildschirms mit dem
   aktiven Fenster (sonst des Bildschirms mit der Maus) statt links oben.
+- Windows Hello: Eine Passkey-Anmeldung bei gesperrter Datenbank (KeePassFerry) wartet auf die Bestätigung; das
+  Passkey-Fenster von Windows erscheint nicht mehr gleichzeitig. Brichst du Windows Hello dort ab, folgen gleich die
+  Passkeys von Windows; nach dem Hauptschlüssel fragt KeePass nur, wenn du in KeePass selbst entsperrst.
+- Windows Hello: Fragt KeePass den Hauptschlüssel einer geöffneten Datenbank ab, zum Beispiel vor dem Exportieren,
+  erscheint wieder die Abfrage von KeePass.
 
 ## [0.6.0] – 2026-12-06
 

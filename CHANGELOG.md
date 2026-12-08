@@ -14,6 +14,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - Windows Hello: if KeePass is minimized or in the notification area, the prompt appears in the middle of the screen
   with the active window (otherwise the screen with the mouse pointer) instead of in the top left corner.
+- Windows Hello: signing in with a passkey while the database is locked (KeePassFerry) waits for the confirmation; the
+  passkey window of Windows no longer appears at the same time. If you cancel Windows Hello there, the passkeys of
+  Windows follow right away; KeePass asks for the master key only if you unlock in KeePass itself.
+- Windows Hello: if KeePass asks for the master key of an open database, for example before exporting, it shows its
+  own prompt again.
 
 ## [0.6.0] – 2026-12-06
 

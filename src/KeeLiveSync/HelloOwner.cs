@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -23,6 +24,15 @@ namespace KeeLiveSync
         [DllImport("user32.dll")]
         private static extern bool IsIconic(IntPtr hWnd);
 
+        [DllImport("user32.dll")]
+        private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
+
+        [DllImport("user32.dll")]
+        private static extern bool IsWindowEnabled(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        private static extern bool EnableWindow(IntPtr hWnd, bool enable);
+
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         private static extern int GetClassName(IntPtr hWnd, StringBuilder name, int max);
 
@@ -34,6 +44,8 @@ namespace KeeLiveSync
         };
 
         private readonly HelperForm _helper;
+        /// <summary>KeePass-Fenster war vor der Abfrage deaktiviert (offener KeePass-Dialog)</summary>
+        private readonly bool _disabled;
 
         public IntPtr Handle { get; private set; }
 
@@ -44,6 +56,7 @@ namespace KeeLiveSync
             if (IsWindowVisible(window.Handle) && !IsIconic(window.Handle))
             {
                 Handle = window.Handle;
+                _disabled = !IsWindowEnabled(Handle);
                 return;
             }
             bool usable = Usable(active);
@@ -60,6 +73,15 @@ namespace KeeLiveSync
             get { return GetForegroundWindow(); }
         }
 
+        /// <summary>Fenster eines anderen Programms, z. B. des Browsers (nicht KeePass, Taskleiste oder Desktop)</summary>
+        internal static bool IsOtherProgram(IntPtr hWnd)
+        {
+            if (!Usable(hWnd)) return false;
+            uint pid;
+            GetWindowThreadProcessId(hWnd, out pid);
+            return pid != (uint)Process.GetCurrentProcess().Id;
+        }
+
         private static bool Usable(IntPtr hWnd)
         {
             if (hWnd == IntPtr.Zero || !IsWindowVisible(hWnd) || IsIconic(hWnd)) return false;
@@ -71,6 +93,8 @@ namespace KeeLiveSync
         public void Dispose()
         {
             if (_helper != null) _helper.Dispose();
+            // Windows gibt den Besitzer nach der Abfrage frei; unter einem offenen KeePass-Dialog bleibt er deaktiviert
+            else if (_disabled && IsWindowEnabled(Handle)) EnableWindow(Handle, false);
         }
 
         /// <summary>Durchsichtig, ohne Taskleistensymbol und ohne Eintrag bei Alt+Tab; nimmt dem aktiven Fenster nicht den Fokus</summary>
