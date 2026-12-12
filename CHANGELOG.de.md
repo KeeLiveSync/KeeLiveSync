@@ -5,6 +5,8 @@ Deutsche Fassung von [CHANGELOG.md](CHANGELOG.md), ab Version 0.5.1. Jede Versio
 
 ## [Unreleased]
 
+## [0.6.2] – 2026-12-12
+
 ### Neu
 - Andere Plugins erkennen, ob KeeLiveSync nach dem Entsperren noch Datenbanken öffnet (`KeeLiveSync.UnlockStatus`);
   KeePassFerry kann damit auf die letzte warten, bevor es nach einem Passkey sucht.

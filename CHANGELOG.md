@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.2] – 2026-12-12
+
 ### Added
 - Other plugins can see whether KeeLiveSync is still opening databases after unlocking (`KeeLiveSync.UnlockStatus`), so
   that KeePassFerry can wait for the last one before it looks for a passkey.
@@ -244,7 +246,8 @@ First public version.
 - Update check through KeePass (`keepass.version`).
 - German and English UI.
 
-[Unreleased]: https://github.com/KeeLiveSync/KeeLiveSync/compare/v0.6.1...HEAD
+[Unreleased]: https://github.com/KeeLiveSync/KeeLiveSync/compare/v0.6.2...HEAD
+[0.6.2]: https://github.com/KeeLiveSync/KeeLiveSync/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/KeeLiveSync/KeeLiveSync/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/KeeLiveSync/KeeLiveSync/compare/v0.5.2...v0.6.0
 [0.5.2]: https://github.com/KeeLiveSync/KeeLiveSync/compare/v0.5.1...v0.5.2
