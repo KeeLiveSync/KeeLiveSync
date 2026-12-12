@@ -13,7 +13,7 @@ Deutsche Fassung von [CHANGELOG.md](CHANGELOG.md), ab Version 0.5.1. Jede Versio
 - Optionen: Der Haken hat jetzt eine eigene Spalte **Automatisch entsperren** und gilt auch nach
   dem Sperren: Beim Entsperren einer Datenbank werden alle angehakten entsperrt, zuerst die mit Windows Hello; danach
   fragt KeePass die Hauptschlüssel der übrigen ab. Zuerst kommt die oberste angehakte Datenbank, egal welcher
-  verknüpfte Tab beim Sperren aktiv war.
+  verknüpfte Tab beim Sperren aktiv war. Wird eine Abfrage abgebrochen, folgt die nächste Datenbank.
 - Verknüpfte Datenbanken ohne Haken bleiben als gesperrter Tab verfügbar und werden per Klick auf den Tab entsperrt. Wird
   eine Datenbank nicht mehr benötigt, lässt sich die Verknüpfung in den Optionen lösen.
 

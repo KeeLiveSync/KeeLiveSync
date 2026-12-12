@@ -34,6 +34,8 @@ namespace KeeLiveSync
         private bool _shown;
         /// <summary>Abgefangene Abfrage, bevor das Hauptfenster sichtbar war (Start von KeePass)</summary>
         private Link _startTrigger;
+        /// <summary>Datenbank, deren Abfrage beim Start von KeePass abgebrochen wurde; nicht gleich noch einmal fragen</summary>
+        private string _startCancelled;
         private bool _busy;
         /// <summary>Aktives Fenster, als KeePass den Hauptschlüssel abfragte; bestimmt den Bildschirm der Windows-Hello-Abfrage</summary>
         private IntPtr _activeWindow;
@@ -77,13 +79,17 @@ namespace KeeLiveSync
             {
                 var ioc = _promptIoc.GetValue(form) as IOConnectionInfo;
                 var link = ioc != null ? Links.ByPath(ioc.Path) : null;
-                if (link == null || !link.HelloUnlock || !WindowsHello.Available || !WindowsHello.Has(link)) return;
+                if (link == null || !UsesHello(link))
+                {
+                    WatchCancel(form, ioc);
+                    return;
+                }
                 // geöffnete Datenbank: KeePass lässt sich den Hauptschlüssel bestätigen (z. B. vor dem Exportieren)
                 if (Document(link) != null) return;
                 // nicht auf dem sicheren Desktop (eigener Thread) und nicht beim Start, bevor das Hauptfenster steht
                 if (_shown && _promptKey != null && !_main.InvokeRequired)
                 {
-                    Answer(form, link);
+                    if (!Answer(form, link)) WatchCancel(form, ioc);
                     return;
                 }
                 Log.Debug("Hauptschlüssel-Abfrage für „" + link.Name + "“ übernommen (Windows Hello)");
@@ -94,6 +100,47 @@ namespace KeeLiveSync
             catch (Exception ex)
             {
                 Log.Error("Hauptschlüssel-Abfrage nicht übernommen", ex);
+            }
+        }
+
+        /// <summary>Abfrage von KeePass beobachten: Bricht man sie ab, kommt die nächste Datenbank an die Reihe</summary>
+        private void WatchCancel(KeyPromptForm form, IOConnectionInfo ioc)
+        {
+            if (ioc == null) return;
+            form.FormClosed += (s, e) =>
+            {
+                if (form.DialogResult != DialogResult.Cancel || form.HasClosedWithExit) return;
+                // sicherer Desktop: Abfrage läuft in einem eigenen Thread
+                if (_main.InvokeRequired) _main.BeginInvoke(new Action(() => AfterCancelled(ioc)));
+                else AfterCancelled(ioc);
+            };
+        }
+
+        /// <summary>
+        /// Abfrage abgebrochen: mit den übrigen gesperrten Datenbanken mit Haken weitermachen, wenn KeePass entsperrt werden
+        /// sollte, also noch keine offen ist. UnlockStatus gilt schon, bevor KeePass das Entsperren als beendet ansieht.
+        /// </summary>
+        private void AfterCancelled(IOConnectionInfo ioc)
+        {
+            try
+            {
+                var link = Links.ByPath(ioc.Path);
+                if (!_shown)
+                {
+                    _startCancelled = link != null ? link.Key : null;
+                    return;
+                }
+                bool declined = link != null && _declined == link.Key;
+                _declined = null;
+                var docs = _main.DocumentManager.Documents;
+                if (_busy || _opening || docs.Any(d => d.Database != null && d.Database.IsOpen) ||
+                    !docs.Any(d => _main.IsFileLocked(d) && string.Equals(d.LockedIoc.Path, ioc.Path, StringComparison.OrdinalIgnoreCase))) return;
+                string skip = link != null ? link.Key : null;
+                if (IsAnyDue(skip, declined)) RunRest(null, declined, skip);
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Nach abgebrochener Abfrage", ex);
             }
         }
 
@@ -112,16 +159,17 @@ namespace KeeLiveSync
         /// angestoßen (Browser, Auto-Type) und Windows Hello abgebrochen, gilt das ganze Entsperren als abgebrochen; der
         /// Browser bietet dann z. B. gleich die Passkeys von Windows an. Die übrigen Datenbanken folgen in OnFileOpened.
         /// </summary>
-        private void Answer(KeyPromptForm form, Link link)
+        /// <returns>false: die Abfrage von KeePass erscheint</returns>
+        private bool Answer(KeyPromptForm form, Link link)
         {
-            if (_busy) return;
+            if (_busy) return false;
             if (_answered != null)
             {
                 // der letzte Versuch führte zu keiner geöffneten Datenbank: normale Abfrage
                 if (_answered == link.Key) _rejected = link.Key;
                 _answered = null;
                 ForgetIfAllClosed();
-                return;
+                return false;
             }
             _declined = null;
             CompositeKey key = null;
@@ -147,16 +195,15 @@ namespace KeeLiveSync
             {
                 _declined = link.Key;
                 ForgetIfAllClosed();
-                if (cancelled && otherProgram)
-                {
-                    Log.Info("Entsperren aus einem anderen Programm abgebrochen");
-                    CloseForm(form, DialogResult.Cancel);
-                }
-                return;
+                if (!cancelled || !otherProgram) return false;
+                Log.Info("Entsperren aus einem anderen Programm abgebrochen");
+                CloseForm(form, DialogResult.Cancel);
+                return true;
             }
             _answered = link.Key;
             _promptKey.SetValue(form, key);
             CloseForm(form, DialogResult.OK);
+            return true;
         }
 
         /// <summary>Windows-Hello-Bestätigung für diese Datenbanken (entfällt, solange der Tresor offen ist)</summary>
@@ -195,7 +242,7 @@ namespace KeeLiveSync
             try
             {
                 AddLockedTabs();
-                if (!startLocked) Run(trigger);
+                if (!startLocked) Run(trigger, skip: _startCancelled);
                 // Tabs entstehen nicht zuverlässig in der Öffnungsreihenfolge (KeePass verwendet z. B. den leeren Start-Tab)
                 SortTabs(_main, !startLocked);
             }
@@ -238,8 +285,7 @@ namespace KeeLiveSync
             if (!_opening && (link == null || link.Key != _lockedFront)) _lockedTab = null;
             bool declined = link != null && _declined == link.Key;
             _declined = null;
-            bool rest = _shown && !_opening && !_busy &&
-                Links.Ordered.Any(l => (link == null || l.Key != link.Key) && IsDue(l) && !(declined && UsesHello(l)));
+            bool rest = _shown && !_opening && !_busy && IsAnyDue(link != null ? link.Key : null, declined);
             if (link != null)
             {
                 Action after = () => AfterOpened(link, db);
@@ -250,17 +296,18 @@ namespace KeeLiveSync
         }
 
         /// <summary>
-        /// Übrige Datenbanken öffnen, sobald KeePass die erste fertig geöffnet hat; UnlockStatus gilt ab sofort. Hat Auto-Type
+        /// Übrige Datenbanken öffnen, sobald KeePass mit der ersten fertig ist; UnlockStatus gilt ab sofort. Hat Auto-Type
         /// das Entsperren angestoßen, erst nach dem Tippen, sonst landet der Text in einer Abfrage.
         /// </summary>
-        /// <param name="first">gerade geöffnete Datenbank; sie bleibt im Vordergrund</param>
+        /// <param name="first">gerade geöffnete Datenbank, sie bleibt im Vordergrund; null: ihre Abfrage wurde abgebrochen</param>
         /// <param name="declined">Windows Hello wurde dafür nicht bestätigt: nicht gleich noch einmal fragen</param>
-        private void RunRest(PwDatabase first, bool declined)
+        /// <param name="skip">abgebrochene Datenbank, nicht gleich noch einmal fragen</param>
+        private void RunRest(PwDatabase first, bool declined, string skip = null)
         {
             UnlockStatus.Begin();
             Action run = () =>
             {
-                if (first.IsOpen) Run(null, first, declined);
+                if (!_main.IsDisposed && (first == null || first.IsOpen)) Run(null, first, declined, skip, true);
                 else
                 {
                     UnlockStatus.End();
@@ -379,6 +426,13 @@ namespace KeeLiveSync
             return l.StartOpen == true && Locked(l) != null && File.Exists(l.CachePath);
         }
 
+        /// <param name="except">diese Datenbank zählt nicht</param>
+        /// <param name="declined">Windows Hello nicht bestätigt: Datenbanken mit Windows Hello zählen nicht</param>
+        private bool IsAnyDue(string except, bool declined)
+        {
+            return Links.Ordered.Any(l => l.Key != except && IsDue(l) && !(declined && UsesHello(l)));
+        }
+
         private static bool UsesHello(Link l)
         {
             return l.HelloUnlock && WindowsHello.Available && WindowsHello.Has(l);
@@ -389,11 +443,12 @@ namespace KeeLiveSync
         /// nach einer gemeinsamen Bestätigung, danach die übrigen über die Abfrage von KeePass. Ohne Bestätigung bleiben
         /// die mit Windows Hello gesperrt, die abgefragte öffnet KeePass dann über die normale Abfrage.
         /// </summary>
-        /// <param name="first">bereits geöffnete Datenbank, die danach aktiv sein soll; UnlockStatus.Begin ist dann schon aufgerufen</param>
+        /// <param name="first">bereits geöffnete Datenbank, die danach aktiv sein soll</param>
         /// <param name="declined">Windows Hello nicht abfragen</param>
-        private void Run(Link trigger, PwDatabase first = null, bool declined = false)
+        /// <param name="skip">gerade abgebrochene Datenbank, bleibt gesperrt</param>
+        /// <param name="announced">UnlockStatus.Begin ist schon aufgerufen; Run beendet es</param>
+        private void Run(Link trigger, PwDatabase first = null, bool declined = false, string skip = null, bool announced = false)
         {
-            bool announced = first != null;
             Action done = () =>
             {
                 if (!announced) return;
@@ -411,7 +466,7 @@ namespace KeeLiveSync
             try
             {
                 Func<Link, bool> isTrigger = l => trigger != null && l.Key == trigger.Key;
-                var targets = Links.Ordered.Where(l => isTrigger(l) || IsDue(l)).ToList();
+                var targets = Links.Ordered.Where(l => isTrigger(l) || (l.Key != skip && IsDue(l))).ToList();
                 if (targets.Count == 0) return;
 
                 var keys = new Dictionary<string, CompositeKey>();
@@ -438,12 +493,13 @@ namespace KeeLiveSync
                 if (!announced) UnlockStatus.Begin();
                 announced = true;
                 foreach (var l in targets.Where(l => keys.ContainsKey(l.Key))) Open(l, keys[l.Key]);
-                // die abgefragte zuerst; wird ihre Abfrage abgebrochen, folgen keine weiteren
+                // die abgefragte zuerst; nach einer abgebrochenen Abfrage folgt die nächste
                 var ask = targets.Where(l => !keys.ContainsKey(l.Key)).OrderBy(l => isTrigger(l) ? 0 : 1).ToList();
                 foreach (var l in ask)
                 {
                     Open(l, null);
-                    if (isTrigger(l) && Document(l) == null) break;
+                    // in der Abfrage „Beenden“ gewählt oder KeePass von außen beendet
+                    if (_main.IsDisposed) return;
                 }
                 done();
 
@@ -451,7 +507,8 @@ namespace KeeLiveSync
                 var before = _lockedTab != null ? Document(_lockedTab) : null;
                 _lockedTab = null;
                 var doc = before ?? (trigger != null ? Document(trigger)
-                    : first != null && first.IsOpen ? _main.DocumentManager.FindDocument(first) : null);
+                    : first != null && first.IsOpen ? _main.DocumentManager.FindDocument(first) : null)
+                    ?? targets.Select(Document).FirstOrDefault(d => d != null);
                 if (doc != null && _main.DocumentManager.ActiveDocument != doc) _main.MakeDocumentActive(doc);
             }
             catch (Exception ex)

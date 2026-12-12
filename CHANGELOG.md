@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Options: the checkmark now has its own column, **Unlock automatically**, and also applies after locking:
   unlocking one database unlocks all checked ones, first those with Windows Hello, then KeePass asks for the master
   keys of the others. KeePass asks for the top checked database first, no matter which linked tab was active.
+  Canceling a prompt skips that database and continues with the next one.
 - Linked databases without the checkmark remain available as locked tabs; click the tab to unlock one. Databases that
   are no longer needed can be unlinked in the options.
 
