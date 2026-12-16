@@ -5,6 +5,9 @@ Deutsche Fassung von [CHANGELOG.md](CHANGELOG.md), ab Version 0.5.1. Jede Versio
 
 ## [Unreleased]
 
+### Behoben
+- Setup: startet auf Englisch, wenn Windows weder auf Deutsch noch auf Englisch eingestellt ist (bisher auf Deutsch).
+
 ## [0.6.2] – 2026-12-12
 
 ### Neu

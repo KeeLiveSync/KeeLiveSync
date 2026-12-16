@@ -58,8 +58,9 @@ VersionInfoVersion={#AppVersion}
 VersionInfoProductName=KeeLiveSync
 
 [Languages]
-Name: "de"; MessagesFile: "compiler:Languages\German.isl"
+; Windows-Sprache, sonst die erste: Englisch
 Name: "en"; MessagesFile: "compiler:Default.isl"
+Name: "de"; MessagesFile: "compiler:Languages\German.isl"
 
 [Messages]
 de.WelcomeLabel1=KeeLiveSync {#AppVersion} installieren
